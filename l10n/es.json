@@ -1,5 +1,13 @@
 {
 	"translations": {
+    "A payment partner with children cannot become a child.": "Una contraparte con subcontrapartes no puede depender de otra.",
+    "Payment partner has children and cannot be deleted.": "Esta contraparte tiene subcontrapartes y no se puede eliminar.",
+    "The parent payment partner is no longer available. Reload the table.": "La contraparte superior ya no está disponible. Recarga la tabla.",
+    "Parent payment partner (optional)": "Contraparte superior (opcional)",
+    "No parent partner": "Sin contraparte superior",
+    "A payment partner cannot be its own parent.": "Una contraparte no puede ser su propia contraparte superior.",
+    "Parent payment partner not found or not available in this context.": "No se ha encontrado la contraparte superior o no está disponible en este ámbito.",
+    "Only a top-level payment partner of the same type can be selected as parent.": "Solo puedes elegir como superior una contraparte del mismo tipo y del primer nivel.",
     "CoBudget update available": "Actualización de CoBudget disponible",
     "Version {version} is available.": "La versión {version} está disponible.",
     "Reload now": "Recargar ahora",
@@ -465,6 +473,7 @@
     "Delete": "Eliminar",
     "Download": "Descargar",
     "Global": "Global",
+    "Main payment partner": "Contraparte principal",
     "Main category": "Categoría principal",
     "Subcategory": "Subcategoría",
     "Parent category (optional)": "Categoría superior (opcional)",

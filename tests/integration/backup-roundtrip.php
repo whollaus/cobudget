@@ -47,6 +47,8 @@ $check=static function(bool $ok,string $why)use(&$assertions):void{if(!$ok)throw
 $reject=static function(Closure $fn,string $why,string $exception=InvalidArgumentException::class)use($check):void{try{$fn();}catch(Throwable $e){if(!$e instanceof $exception)throw $e;$check(true,$why);return;}$check(false,$why);};
 $db->beginTransaction();
 try {
+ // Use a deterministic source fixture. Full restore deliberately disables real import rules.
+ $call('deleteAllBackupTables');
  $q=$db->getQueryBuilder();$q->insert('cobudget_workspaces')->setValue('user_id',$q->createNamedParameter($uid))->setValue('name',$q->createNamedParameter('Backup audit ä €'))->executeStatement();$ws=(int)$q->getLastInsertId();
  $q=$db->getQueryBuilder();$q->insert('cobudget_entries');foreach(['workspace_id'=>$ws,'user_id'=>$uid,'created_by'=>$uid,'entry_kind'=>'personal','type'=>'expense','date'=>time(),'amount'=>'12.34','amount_cents'=>1234,'currency'=>'EUR','description'=>'Audit =SUM(1;2) ä €']as$k=>$v)$q->setValue($k,$q->createNamedParameter($v));$q->executeStatement();$entry=(int)$q->getLastInsertId();
  // Snapshots survive normal goal deletion. Cover both current and legacy ZIPs.
@@ -55,6 +57,57 @@ try {
   foreach($row as $k=>$v)$q->setValue($k,$q->createNamedParameter($v));
   $q->executeStatement();return (int)$q->getLastInsertId();
  };
+ $partnerTable = 'cobudget_payment_partners';
+ $parentColumn = 'parent_payment_partner_id';
+ $partner = fn(string $name, array $scope, ?int $parent = null): int =>
+  $insert('payment_partners', ['name' => $name, 'type' => 'expense', $parentColumn => $parent] + $scope);
+ $setReference = static function(string $table, int $id, string $column, int $target) use ($db): void {
+  $qb = $db->getQueryBuilder();
+  $qb->update($table)->set($column, $qb->createNamedParameter($target, PDO::PARAM_INT))
+   ->where($qb->expr()->eq('id', $qb->createNamedParameter($id, PDO::PARAM_INT)))->executeStatement();
+ };
+ $partnerRows = static function() use ($db, $partnerTable): array {
+  $qb = $db->getQueryBuilder();
+  return array_column($qb->select('*')->from($partnerTable)->executeQuery()->fetchAll(), null, 'id');
+ };
+ $private = ['user_id' => $uid, 'workspace_id' => $ws];
+ $global = ['is_global' => 1];
+ $area = $insert('projects', ['name' => 'Audit area', 'owner_id' => $uid, 'workspace_id' => $ws]);
+ $insert('members', ['project_id' => $area, 'user_id' => $uid, 'share_basis_points' => 10000, 'personal_workspace_id' => $ws]);
+ $areaScope = $private + ['project_id' => $area];
+ $localChild = $partner('Audit local child', $private);
+ $localParent = $partner('Audit merged root', $private);
+ $duplicate = $partner('Audit merged root', $private);
+ $setReference($partnerTable, $localChild, $parentColumn, $duplicate);
+ $integrity = Server::get(OCA\CoBudget\Service\DataIntegrityService::class);
+ $merged = $integrity->mergeDuplicate('payment_partner', $localParent, [$duplicate]);
+ $check($merged['subpartnersUpdated'] === 1 && (int)$partnerRows()[$localChild][$parentColumn] === $localParent, 'Merging roots moves children to the surviving partner');
+ $setReference('cobudget_entries', $entry, 'payment_partner_id', $localChild);
+ $globalRoot = $partner('Audit global stream', $global);
+ $secondRoot = $partner('Audit global shops', $global);
+ $globalChild = $partner('Audit supplier', $global, $globalRoot);
+ $otherChild = $partner('Audit supplier', $global, $secondRoot);
+ $reject(fn() => $integrity->mergeDuplicate('payment_partner', $globalChild, [$otherChild]), 'Equal names under different roots cannot be merged');
+ $insert('entries', ['workspace_id' => $ws, 'user_id' => $uid, 'created_by' => $uid, 'entry_kind' => 'personal', 'type' => 'expense', 'date' => time(), 'amount' => '1', 'amount_cents' => 100, 'description' => 'Audit global child', 'payment_partner_id' => $globalChild]);
+ $missingGlobalRoot = $partner('Audit missing global root', $global);
+ $partner('Audit area global child', $areaScope, $missingGlobalRoot);
+ $areaRoot = $partner('Audit area root', $areaScope);
+ $areaChild = $partner('Audit area child', $areaScope, $areaRoot);
+ $lookalike = $partner('Audit area child', $private);
+ $projection = Server::get(OCA\CoBudget\Service\EntryProjectionService::class);
+ $clone = (new ReflectionMethod($projection, 'personalPaymentPartnerId'))->invoke($projection, $areaChild, $area, $uid, $ws);
+ $rows = $partnerRows();
+ $cloneRoot = $rows[$rows[$clone][$parentColumn]];
+ $check($clone !== $lookalike && $cloneRoot['name'] === 'Audit area root' && $cloneRoot['project_id'] === null, 'Shared payment projection clones both levels and distinguishes an identically named root');
+ $reset = Server::get(OCA\CoBudget\Service\UserResetService::class);
+ $transferred = (new ReflectionMethod($reset, 'personalReferenceIdForTransfer'))->invoke($reset, $partnerTable, $areaChild, $uid, $ws);
+ $check($transferred === $clone, 'Account transfer reuses the matching child in the same hierarchy');
+ $invalid = [$rows[$areaRoot], $rows[$areaChild]];
+ $invalid[0][$parentColumn] = $areaChild;
+ $reject(fn() => $call('assertLookupHierarchyConsistency', [$partnerTable => $invalid]), 'Reject circular partner groups');
+ $invalid = [$rows[$areaRoot], $rows[$localChild]];
+ $invalid[1][$parentColumn] = $areaRoot;
+ $reject(fn() => $call('assertLookupHierarchyConsistency', [$partnerTable => $invalid]), 'Reject private child of an area parent');
  $receiptPath='CoBudget/Belege/example.txt';
  $insert('entry_attachments',['entry_id'=>$entry,'workspace_id'=>$ws,'owner_user_id'=>$uid,'file_id'=>123456,'file_path'=>$receiptPath,'file_name'=>'example.txt','created_at'=>time()]);
  $goal=$insert('budget_goals',['user_id'=>$uid,'workspace_id'=>$ws,'name'=>'Audit deleted goal','amount_cents'=>10000]);
@@ -103,9 +156,20 @@ try {
  }finally{unlink($legacyTemp);}
  $reject(fn()=>$service->restoreBackup($uid,$personal['file_name'],'Audit/Personal'),'Personal import rejects populated target',RuntimeException::class);
  $call('deleteAllBackupTables');
+ $targetOtherRoot = $partner('Audit global shops', $global);
+ $partner('Audit supplier', $global, $targetOtherRoot);
+ $targetStreamRoot = $partner('Audit global stream', $global);
+ $targetStreamChild = $partner('Audit supplier', $global, $targetStreamRoot);
  $restored=$service->restoreBackup($uid,$personal['file_name'],'Audit/Personal');
  $check($restored['scope']==='user','Public personal restore succeeds into empty target');
  $data=$call('collectBackupData',$uid);
+ $restoredEntries = array_column($data['tables']['cobudget_entries'], null, 'description');
+ $rows = $partnerRows();
+ $paymentChild = $rows[$restoredEntries['Audit =SUM(1;2) ä €']['payment_partner_id']];
+ $check($paymentChild['name'] === 'Audit local child' && $rows[$paymentChild[$parentColumn]]['name'] === 'Audit merged root', 'Personal restore remaps older child and newer parent IDs');
+ $check((int)$restoredEntries['Audit global child']['payment_partner_id'] === $targetStreamChild, 'Personal restore reuses the target global child only within its matching root');
+ $areaChildren = array_values(array_filter($rows, fn($row) => $row['name'] === 'Audit area global child' && $row['project_id'] !== null));
+ $check(count($areaChildren) === 1 && $rows[$areaChildren[0][$parentColumn]]['project_id'] === $areaChildren[0]['project_id'], 'Missing global parent is restored in the retained child’s area');
  $check(count(array_filter($data['tables']['cobudget_entries'],fn($e)=>$e['description']==='Audit =SUM(1;2) ä €' && (int)$e['amount_cents']===1234))===1,'Personal ZIP roundtrip preserves Unicode and cents');
  $history=array_values(array_filter($data['tables']['cobudget_budget_snapshots'],fn($r)=>$r['goal_name']==='Audit deleted goal'));
  $check(count($history)===1 && (int)$history[0]['budget_goal_id']===0 && (int)$history[0]['amount_cents']===12345,'Personal restore retains detached history and exact budget amount');

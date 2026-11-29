@@ -52,7 +52,7 @@ test('open import examples follow local midnight in the placeholder, clipboard a
 
 	const view = mount(component('views/BulkImportView.vue'))
 	const dialog = mount(component('components/ImportFormatDialog.vue', {
-		sortCategoriesHierarchically: categories => categories,
+		...await import(moduleUrl(read('utils/categoryHierarchy.js'))),
 		copyReportText, downloadTextFile,
 		showToast() {},
 	}), { show: true, categories: [], paymentPartners: [] })

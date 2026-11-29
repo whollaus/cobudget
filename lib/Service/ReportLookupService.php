@@ -29,16 +29,18 @@ class ReportLookupService {
 		if ($area !== null && (int)($payment['project_id'] ?? 0) !== $area) return false;
 		$category = $dimension === 'categories';
 		$lookupId = (int)($category ? ($payment['category_id'] ?? 0) : ($payment['partner_id'] ?? $payment['payment_partner_id'] ?? 0));
-		$parentId = $category ? (int)($payment['parent_id'] ?? 0) : 0;
-		if (!str_starts_with($key, 'name:')) return $lookupId === (int)$key || ($category && !$direct && (int)$key > 0 && $parentId === (int)$key);
+		$parentId = (int)($payment[$category ? 'parent_id' : 'partner_parent_id'] ?? 0);
+		if (!str_starts_with($key, 'name:')) return $lookupId === (int)$key || (!$direct && (int)$key > 0 && $parentId === (int)$key);
 		$name = (string)($payment[$category ? 'category_name' : 'partner_name'] ?? '');
-		$parentName = $parentId ? (string)($payment['parent_name'] ?? '') : '';
+		$parentName = $parentId ? (string)($payment[$category ? 'parent_name' : 'partner_parent_name'] ?? '') : '';
 		return self::key($dimension, $lookupId, $name, $parentName) === $key
-			|| ($category && !$direct && $parentId > 0 && self::key($dimension, $parentId, $parentName) === $key);
+			|| (!$direct && $parentId > 0 && self::key($dimension, $parentId, $parentName) === $key);
 	}
 
 	public static function matchesAggregate(array $row, string $dimension, string $id, bool $direct): bool {
 		return self::matches($row + [
+			'partner_parent_id' => $row['parent_id'] ?? 0,
+			'partner_parent_name' => $row['parent_name'] ?? '',
 			$dimension === 'categories' ? 'category_id' : 'partner_id' => $row['group_id'] ?? 0,
 			$dimension === 'categories' ? 'category_name' : 'partner_name' => $row['group_name'] ?? '',
 		], $dimension, $id, $direct);

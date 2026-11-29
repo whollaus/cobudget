@@ -210,10 +210,11 @@ console.log('Shared creation placement passed: optional leading action, one cont
 const entriesBody = appSource.split('titleNavigationEntries() {')[1].split('\n\t\tentryViewProps()')[0].replace(/},\s*$/, '')
 const entriesGetter = new Function(entriesBody)
 const labels = new Proxy({}, {get: (_, key) => () => key})
-for (const projects of [true, false]) for (const reminders of [true, false]) {
- const entries = entriesGetter.call({$texts: {labels, dashboard: labels, reminders: labels, settings: labels, budgetGoals: labels, annual: labels}, $route: {name: 'reminders', query: {}}, $enableProjects: projects, $enableReminders: reminders, $enableBudgetGoals: true, $enableIncomes: true, $enableFuturePayments: true})
+for (const projects of [true, false]) for (const reminders of [true, false]) for (const subscriptions of [true, false]) {
+ const entries = entriesGetter.call({$texts: {labels, dashboard: labels, reminders: labels, settings: labels, budgetGoals: labels, annual: labels}, $route: {name: 'reminders', query: {}}, $enableProjects: projects, $enableReminders: reminders, $enableSubscriptions: subscriptions, $enableBudgetGoals: true, $enableIncomes: true, $enableFuturePayments: true})
  const index = entries.findIndex(item => item.id === 'reminders')
  assert.equal(index >= 0, reminders)
+ assert.equal(entries.some(item => item.id === 'subscriptions'), false)
  const last = reminders ? index : entries.findIndex(item => item.id === 'future')
  if (reminders) assert.equal(entries[index - 1].id, 'future')
  assert.equal(entries[last].section, false)

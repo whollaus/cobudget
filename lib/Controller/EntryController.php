@@ -387,7 +387,8 @@ class EntryController extends Controller {
 				}
 			} else {
 				$qb = $this->buildVisibleEntriesQuery($workspaceId);
-				$alias = $grouping === 'categories' ? 'c' : 'p';
+				$categoryGrouping = $grouping === 'categories';
+				$alias = $categoryGrouping ? 'c' : 'p';
 				$qb->select('e.date', 'e.type', $alias . '.id AS group_id', $alias . '.name AS group_name', 'e.project_id', 'lookup_area.name AS project_name')
 					->leftJoin('e', 'cobudget_projects', 'lookup_area', $qb->expr()->eq('e.project_id', 'lookup_area.id'))
 					->selectAlias($qb->createFunction('SUM(e.amount_cents)'), 'amount_cents')
@@ -395,10 +396,14 @@ class EntryController extends Controller {
 					->andWhere($qb->expr()->gte('e.date', $qb->createNamedParameter($rangeStart, IQueryBuilder::PARAM_INT)))
 					->andWhere($qb->expr()->lte('e.date', $qb->createNamedParameter($cutoff, IQueryBuilder::PARAM_INT)))
 					->groupBy('e.date', 'e.type', $alias . '.id', $alias . '.name', 'e.project_id', 'lookup_area.name');
-				if ($grouping === 'categories') {
-					$qb->leftJoin('c', 'cobudget_categories', 'parent_category', $qb->expr()->eq('c.parent_category_id', 'parent_category.id'))
-						->addSelect('parent_category.id AS parent_id', 'parent_category.name AS parent_name', 'c.icon AS group_icon', 'parent_category.icon AS parent_icon')
-						->addGroupBy('parent_category.id', 'parent_category.name', 'c.icon', 'parent_category.icon');
+				$parentTable = $categoryGrouping ? 'cobudget_categories' : 'cobudget_payment_partners';
+				$parentColumn = $categoryGrouping ? 'c.parent_category_id' : 'p.parent_payment_partner_id';
+				$qb->leftJoin($alias, $parentTable, 'lookup_parent', $qb->expr()->eq($parentColumn, 'lookup_parent.id'))
+					->addSelect('lookup_parent.id AS parent_id', 'lookup_parent.name AS parent_name')
+					->addGroupBy('lookup_parent.id', 'lookup_parent.name');
+				if ($categoryGrouping) {
+					$qb->addSelect('c.icon AS group_icon', 'lookup_parent.icon AS parent_icon')
+						->addGroupBy('c.icon', 'lookup_parent.icon');
 				}
 				if ($projectId !== null) {
 					$qb->andWhere($qb->expr()->eq('e.project_id', $qb->createNamedParameter($projectId, IQueryBuilder::PARAM_INT)));
@@ -512,6 +517,8 @@ class EntryController extends Controller {
 			$qb = $this->buildVisibleEntriesQuery($workspaceId);
 			$qb->select('e.id', 'e.date', 'e.type', 'e.amount_cents', 'c.id AS category_id', 'c.name AS category_name', 'c.icon AS category_icon', 'parent_category.id AS parent_id', 'parent_category.name AS parent_name', 'p.id AS partner_id', 'p.name AS partner_name', 'e.project_id', 'report_project.name AS project_name', 'report_hashtag.id AS hashtag_id', 'report_hashtag.display_name AS hashtag_name')
 				->leftJoin('c', 'cobudget_categories', 'parent_category', $qb->expr()->eq('c.parent_category_id', 'parent_category.id'))
+				->leftJoin('p', 'cobudget_payment_partners', 'partner_parent', $qb->expr()->eq('p.parent_payment_partner_id', 'partner_parent.id'))
+				->addSelect('partner_parent.id AS partner_parent_id', 'partner_parent.name AS partner_parent_name')
 				->leftJoin('e', 'cobudget_projects', 'report_project', $qb->expr()->eq('e.project_id', 'report_project.id'))
 				->leftJoin('e', 'cobudget_entry_hashtags', 'report_entry_tag', $qb->expr()->andX($qb->expr()->eq('report_entry_tag.entry_id', 'e.id'), $qb->expr()->eq('report_entry_tag.workspace_id', 'e.workspace_id')))
 				->leftJoin('report_entry_tag', 'cobudget_hashtags', 'report_hashtag', $qb->expr()->andX($qb->expr()->eq('report_hashtag.id', 'report_entry_tag.hashtag_id'), $qb->expr()->eq('report_hashtag.workspace_id', 'e.workspace_id')))
@@ -567,6 +574,8 @@ class EntryController extends Controller {
 			$qb = $this->buildVisibleEntriesQuery($workspaceId);
 			$qb->select('e.id', 'e.date', 'e.type', 'e.amount_cents', 'e.project_id', 'e.description', 'e.recurrence_interval', 'e.recurrence_series_id', 'e.recurrence_parent_id', 'c.id AS category_id', 'c.name AS category_name', 'parent_category.id AS parent_id', 'parent_category.name AS parent_name', 'p.id AS partner_id', 'p.name AS partner_name', 'report_hashtag.id AS hashtag_id', 'report_hashtag.display_name AS hashtag_name')
 				->leftJoin('c', 'cobudget_categories', 'parent_category', $qb->expr()->eq('c.parent_category_id', 'parent_category.id'))
+				->leftJoin('p', 'cobudget_payment_partners', 'partner_parent', $qb->expr()->eq('p.parent_payment_partner_id', 'partner_parent.id'))
+				->addSelect('partner_parent.id AS partner_parent_id', 'partner_parent.name AS partner_parent_name')
 				->leftJoin('e', 'cobudget_entries', 'forecast_source', $qb->expr()->andX($qb->expr()->eq('forecast_source.id', 'e.source_entry_id'), $qb->expr()->eq('forecast_source.project_id', 'e.project_id')))
 				->addSelect('forecast_source.recurrence_interval AS source_recurrence_interval', 'forecast_source.recurrence_series_id AS source_recurrence_series_id', 'forecast_source.recurrence_parent_id AS source_recurrence_parent_id')
 				->leftJoin('e', 'cobudget_entry_hashtags', 'report_entry_tag', $qb->expr()->andX($qb->expr()->eq('report_entry_tag.entry_id', 'e.id'), $qb->expr()->eq('report_entry_tag.workspace_id', 'e.workspace_id')))
@@ -760,6 +769,8 @@ class EntryController extends Controller {
 			'p.name AS partner_name'
 		)
 			->leftJoin('c', 'cobudget_categories', 'parent_category', $qb->expr()->eq('c.parent_category_id', 'parent_category.id'))
+			->leftJoin('p', 'cobudget_payment_partners', 'partner_parent', $qb->expr()->eq('p.parent_payment_partner_id', 'partner_parent.id'))
+			->addSelect('partner_parent.id AS partner_parent_id', 'partner_parent.name AS partner_parent_name')
 			->andWhere($qb->expr()->isNotNull('e.recurrence_interval'))
 			->andWhere($qb->expr()->isNotNull('e.recurrence_next_date'))
 			->andWhere($qb->expr()->lte('e.recurrence_next_date', $qb->createNamedParameter($until, IQueryBuilder::PARAM_INT)));
@@ -869,6 +880,7 @@ class EntryController extends Controller {
 					'category_id' => (int)($head['category_id'] ?? 0), 'category_name' => (string)($head['category_name'] ?? ''),
 					'category_icon' => (string)($head['category_icon'] ?? 'Shape'),
 					'parent_id' => (int)($head['parent_id'] ?? 0), 'parent_name' => (string)($head['parent_name'] ?? ''),
+					'partner_parent_id' => (int)($head['partner_parent_id'] ?? 0), 'partner_parent_name' => (string)($head['partner_parent_name'] ?? ''),
 					'partner_id' => (int)($head['payment_partner_id'] ?? 0), 'partner_name' => (string)($head['partner_name'] ?? ''),
 					'project_id' => (int)($head['project_id'] ?? 0), 'project_name' => $projectNames[(int)($head['project_id'] ?? 0)] ?? '', 'hashtags' => $tags,
 					'has_description_tags' => isset($hasDescriptionTags[(int)$head['id']]),
@@ -882,6 +894,8 @@ class EntryController extends Controller {
 					'parent_name' => (string)($head['parent_name'] ?? ''),
 				];
 				$empty['partners'][] = $base + [
+					'parent_id' => (int)($head['partner_parent_id'] ?? 0),
+					'parent_name' => (string)($head['partner_parent_name'] ?? ''),
 					'group_id' => (int)($head['payment_partner_id'] ?? 0),
 					'group_name' => (string)($head['partner_name'] ?? ''),
 				];
@@ -1171,14 +1185,10 @@ class EntryController extends Controller {
 				$this->applyReportLookupScope($qb, $filter);
 			} elseif ($dimension === 'type') {
 				$qb->andWhere($qb->expr()->eq('e.type', $qb->createNamedParameter($id)));
-			} elseif ($dimension === 'categories') {
-				if ($id === '0') $qb->andWhere($qb->expr()->isNull('c.id'));
-				else {
-					$match = $qb->expr()->eq('e.category_id', $qb->createNamedParameter((int)$id, IQueryBuilder::PARAM_INT));
-					$qb->andWhere($filter['direct'] ? $match : $qb->expr()->orX($match, $qb->expr()->eq('c.parent_category_id', $qb->createNamedParameter((int)$id, IQueryBuilder::PARAM_INT))));
-				}
-			} elseif ($dimension === 'paymentPartners') {
-				$this->applyAnnualIdChoice($qb, [(int)$id], 'e.payment_partner_id', 'p.id');
+			} elseif (in_array($dimension, ['categories', 'paymentPartners'], true)) {
+				$category = $dimension === 'categories';
+				$this->applyAnnualIdChoice($qb, [(int)$id], $category ? 'e.category_id' : 'e.payment_partner_id',
+					$category ? 'c.id' : 'p.id', $filter['direct'] ? null : ($category ? 'c.parent_category_id' : 'p.parent_payment_partner_id'));
 			} elseif ($dimension === 'projects') {
 				$match = $qb->expr()->eq('e.project_id', $qb->createNamedParameter((int)$id, IQueryBuilder::PARAM_INT));
 				$qb->andWhere($id === '0' ? $qb->expr()->orX($qb->expr()->isNull('e.project_id'), $match) : $match);
@@ -1208,7 +1218,8 @@ class EntryController extends Controller {
 		$category = $filter['dimension'] === 'categories';
 		$alias = $category ? 'c' : 'p';
 		$lookups->selectDistinct($alias . '.id AS group_id')->addSelect($alias . '.name AS group_name');
-		if ($category) $lookups->leftJoin('c', 'cobudget_categories', 'scope_lookup_parent', $lookups->expr()->eq('c.parent_category_id', 'scope_lookup_parent.id'))
+		$lookups->leftJoin($alias, $category ? 'cobudget_categories' : 'cobudget_payment_partners', 'scope_lookup_parent',
+			$lookups->expr()->eq($category ? 'c.parent_category_id' : 'p.parent_payment_partner_id', 'scope_lookup_parent.id'))
 			->addSelect('scope_lookup_parent.id AS parent_id', 'scope_lookup_parent.name AS parent_name');
 		$ids = [];
 		foreach ($this->fetchAnnualAggregate($lookups) as $row) {
@@ -2722,6 +2733,7 @@ class EntryController extends Controller {
 			return !in_array((int)$paymentPartner['id'], $hiddenIds, true);
 		}));
 
+		$paymentPartners = $this->attachPaymentPartnerHierarchy($paymentPartners);
 		return $this->addRecentUsageCounts($paymentPartners, 'payment_partner_id', $workspaceId);
 	}
 

@@ -25,7 +25,7 @@ class ReportScopeService {
 				&& preg_match('/^(0|[1-9][0-9]*)$/D', $id) === 1 && strlen($id) <= 16 && (int)$id <= 9007199254740991;
 			if (in_array($dimension, ['categories', 'paymentPartners'], true) && ReportLookupService::isKey($id)) $valid = true;
 			if (!$valid || (isset($filter['direct']) && !is_bool($filter['direct']))) throw new \InvalidArgumentException('Invalid report detail filter');
-			$normalized[] = ['dimension' => $dimension, 'id' => $id, 'direct' => $dimension !== 'categories' || ($filter['direct'] ?? true)];
+			$normalized[] = ['dimension' => $dimension, 'id' => $id, 'direct' => !in_array($dimension, ['categories', 'paymentPartners'], true) || ($filter['direct'] ?? true)];
 		}
 		return $normalized;
 	}

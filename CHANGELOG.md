@@ -2,6 +2,12 @@
 
 All notable changes to CoBudget are documented in this file.
 
+## [1.3.3] - 2026-11-29
+
+- Organize personal, area and global payment partners into two levels. Choose a partner directly or select a child. Reports show the group total and the individual partners. Existing partners start at the top level.
+- Search within category and payment partner filters in Payments and Reports. Matching children appear together under their parent.
+- Rank category and payment partner suggestions by the labels selected on a payment, including combinations of labels. Label matches use 13 months of history to include annual payments. General suggestions use six months.
+
 ## [1.3.2] - 2026-11-28
 
 - Check for CoBudget updates every 24 hours in open tabs. Expand **CoBudget update available** to see the new version and reload manually after saving your changes.

@@ -15,8 +15,8 @@
     <NcButton v-else variant="primary" @click="open()"><template #icon><Plus :size="20" /></template>{{ r.newReminder() }}</NcButton>
    </template>
   </NcEmptyContent>
-  <div v-else-if="filtered.length" class="reminder-table-container">
-   <table class="reminder-table"><thead><tr>
+  <div v-else-if="filtered.length" class="organizer-table-container">
+   <table class="reminder-table organizer-table"><thead><tr>
     <th scope="col" class="reminder-check">{{ r.completed() }}</th>
     <th scope="col" class="reminder-status">{{ r.status() }}</th>
     <th scope="col" class="reminder-date">{{ r.remindAt() }}</th>
@@ -25,7 +25,7 @@
     <th scope="col" class="reminder-actions"><span class="hidden-visually">{{ r.rowActions() }}</span></th>
    </tr></thead>
     <tbody v-for="group in monthGroups" :key="group.key">
-    <tr v-if="showMonthHeadings" class="reminder-month-row"><th scope="rowgroup" colspan="6"><h3>{{ group.label }}</h3></th></tr>
+    <tr v-if="showMonthHeadings" class="reminder-month-row organizer-group-heading"><th scope="rowgroup" colspan="6"><h3>{{ group.label }}</h3></th></tr>
     <template v-for="(item, index) in group.items" :key="item.id">
     <tr v-if="startsDayGroup(group.items, index)" class="reminder-day-row"><th colspan="6" scope="rowgroup"><time :datetime="dayKey(item)">{{ dayHeading(item) }}</time><span v-if="relativeDateLabel(item)" class="reminder-day-relative"> · {{ relativeDateLabel(item) }}</span></th></tr>
     <tr :class="{ 'is-selected': isReminderSelected(item), 'is-overdue': item.status === 'active' && item.daysAgo > 0 }" :aria-selected="isReminderSelected(item) ? 'true' : 'false'" tabindex="0" @click="open(item)" @keydown.enter.self.prevent="open(item)" @keydown.space.self.prevent="open(item)">
@@ -263,39 +263,21 @@ export default {
  },
 }
 </script>
+<style scoped src="../styles/organizerTable.css"></style>
 <style scoped>
 .reminders-view { width: 100%; min-width: 0; container-type: inline-size; }
 .reminders-page-header { container: reminders-toolbar / inline-size; }
 @container reminders-toolbar (max-width: 720px) { .reminders-page-header :deep(.reminder-label-shortcut) { display: none; } }
 @container reminders-toolbar (max-width: 560px) { .reminders-page-header :deep(.reminder-status-shortcut) { display: none; } }
 @container reminders-toolbar (max-width: 400px) { .reminders-page-header :deep(.reminder-filter-caption) { display: none; } }
-.reminder-table-container { width: calc(100% + var(--cobudget-content-inset-start, 12px) + var(--cobudget-content-inset-end, 12px)); margin-inline-start: calc(0px - var(--cobudget-content-inset-start, 12px)); background: var(--cobudget-surface); }
-.reminder-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
-.reminder-table th, .reminder-table td { box-sizing: border-box; padding: var(--cobudget-table-payment-padding); border-bottom: 1px solid var(--cobudget-table-separator); font-size: var(--cobudget-font-base); font-weight: 400; vertical-align: middle; overflow-wrap: anywhere; }
-.reminder-table th { height: var(--cobudget-payment-table-header-height); text-align: start; color: var(--cobudget-text-muted); background: var(--cobudget-surface); }
-.reminder-table td { color: var(--cobudget-text); }
-.reminder-table tr > :first-child { padding-inline-start: var(--cobudget-content-inset-start, 12px); }
-.reminder-table tr > :last-child { padding-inline-end: var(--cobudget-content-inset-end, 12px); }
-.reminder-table tbody tr { height: var(--cobudget-payment-table-row-height); cursor: pointer; }
 .reminder-table tbody td:not(.reminder-check),
 .reminder-table tbody td:not(.reminder-check) :deep(*) { cursor: pointer; }
 .reminder-table th.reminder-check, .reminder-table td.reminder-check { padding-inline: 0; text-align: center; }
 .reminder-check :deep(.checkbox-radio-switch) { justify-content: center; }
-.reminder-table .reminder-month-row th { padding-block: 20px 8px; height: auto; border-bottom: 0; color: var(--cobudget-text); text-align: start; }
-.reminder-month-row h3 { margin: 0; font-size: var(--cobudget-font-base); font-weight: 600; }
-.reminder-table tbody tr.reminder-month-row { height: auto; cursor: default; background: var(--cobudget-surface); }
-.reminder-table tbody tr:hover { background: var(--color-background-hover); }
 .reminder-table tbody tr.is-overdue { background: color-mix(in srgb, var(--cobudget-warning-light) 50%, var(--cobudget-surface)); }
 .reminder-table tbody tr.is-overdue:hover { background: var(--cobudget-warning-light); }
 .reminder-relative-date { display: block; font-size: var(--cobudget-font-caption); color: var(--cobudget-text-muted); }
 .is-overdue .reminder-relative-date { color: var(--cobudget-warning-dark); }
-.reminder-table tbody tr.is-selected,
-.reminder-table tbody tr.is-selected:hover { background: var(--cobudget-table-row-selected) !important; }
-@media (min-width: 769px) {
- .reminder-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--color-primary-element); }
- .reminder-table tr.is-selected:dir(rtl) td:first-child { box-shadow: inset -3px 0 0 var(--color-primary-element); }
-}
-.reminder-table tbody tr:focus-visible { outline: 2px solid var(--color-primary-element); outline-offset: -2px; }
 .reminder-check { width: calc(100px + var(--cobudget-content-inset-start, 12px)); }
 .reminder-date { width: 170px; }
 .reminder-date-content { display: flex; align-items: center; gap: 4px; }
@@ -335,8 +317,6 @@ export default {
 .reminder-pagination { display: flex; justify-content: space-between; align-items: center; margin-block: 16px; }
 .reminder-day-row { display: none; }
 @container (max-width: 700px) {
- .reminder-table, .reminder-table tbody { display: block; width: 100%; }
- .reminder-table thead { display: none; }
  .reminder-table tbody tr.reminder-month-row { display: none; }
  .reminder-table tbody tr.reminder-day-row { display: block; width: 100%; height: auto; cursor: default; background: var(--cobudget-surface); }
  .reminder-day-row th { display: block; width: 100%; height: auto; padding: 12px 12px 6px; border: 0; color: var(--cobudget-text-muted); font-size: var(--cobudget-font-compact); font-weight: var(--cobudget-font-weight-action, 700); letter-spacing: 0.02em; line-height: 1.3; white-space: normal; }
@@ -354,8 +334,6 @@ export default {
   padding: 12px 12px 12px 4px;
   border-bottom: 1px solid var(--cobudget-table-separator);
  }
- .reminder-table tbody tr[tabindex]:not(.is-overdue):not(.is-selected):not(:hover) { background: color-mix(in srgb, var(--cobudget-surface-muted) 65%, var(--cobudget-surface)); }
- .reminder-table td { display: block; min-width: 0; width: auto; padding: 0; border: 0; }
  .reminder-table td.reminder-summary { grid-column: 2; grid-row: 1; }
  .reminder-title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; line-height: 1.4; }
  .reminder-description { display: block; margin-top: 2px; white-space: nowrap; text-overflow: ellipsis; line-height: 1.4; }

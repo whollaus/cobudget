@@ -262,7 +262,7 @@ namespace CoBudget\Tests {
 			return new DataResponse(['id' => $this->nextId++, 'name' => $name, 'type' => $type, 'is_global' => true, 'is_hidden' => false]);
 		}
 
-		public function adminUpdate(int $id, string $name = '', ?array $details = null): DataResponse {
+		public function adminUpdate(int $id, string $name = '', ?array $details = null, ?int $parentPaymentPartnerId = null): DataResponse {
 			$this->calls[] = ['method' => __FUNCTION__, 'args' => [$id, $name, $details]];
 			if ($this->failOnMethod === __FUNCTION__ && $this->forcedError !== null) {
 				return $this->forcedError;

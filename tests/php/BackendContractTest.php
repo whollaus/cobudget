@@ -200,13 +200,13 @@ return [
 		$t->assertContains("'parent_category_id' => \$insert->createNamedParameter(", $projection, 'Area category projections should preserve the mapped parent');
 		$reset = $t->read('lib/Service/UserResetService.php');
 		$t->assertContains('personalReferenceIdForTransfer(', $reset, 'Category transfers should map hierarchy references recursively');
-		$t->assertContains("\$values['parent_category_id']", $reset, 'Category transfers should preserve the mapped parent');
+		$t->assertContains("\$parentColumn => \$insert->createNamedParameter(\$parentId", $reset, 'Category transfers should preserve the mapped parent');
 
 		$backup = $t->read('lib/Service/BackupService.php');
 		$t->assertContains("'parent_category_id',", $backup, 'Backups should include category parents');
 		$t->assertContains("'column' => 'parent_category_id'", $backup, 'Backups should validate category self-references');
-		$t->assertContains('pendingCategoryReferences', $backup, 'Generated-id restores should reconnect category parents after insertion');
-		$t->assertContains('assertCategoryHierarchyConsistency($tables)', $backup, 'Restores should reject invalid hierarchy depth or scope');
+		$t->assertContains('$row[$parentColumn] = $lookupParentId;', $backup, 'Generated-id restores should connect lookups to their regenerated parent');
+		$t->assertContains('assertLookupHierarchyConsistency($tables)', $backup, 'Restores should reject invalid hierarchy depth or scope');
 
 		$integrity = $t->read('lib/Service/DataIntegrityService.php');
 		$t->assertContains("'column' => 'parent_category_id'", $integrity, 'Integrity checks should detect orphaned category parents');
@@ -216,14 +216,56 @@ return [
 		$analytics = $t->read('lib/Controller/AnalyticsController.php');
 		$t->assertContains("'c.parent_category_id AS category_parent_id'", $analytics, 'Analytics should load category parent ids');
 		$t->assertContains("'parent_category.name AS category_parent_name'", $analytics, 'Analytics should load visible main category names');
-		$categoryRows = $t->methodBody('lib/Controller/AnalyticsController.php', 'buildCategoryBreakdownRows');
-		$t->assertContains("'rowType' => 'category-main'", $categoryRows, 'Analytics should expose direct main-category rows');
-		$t->assertContains("'rowType' => \$isChild ? 'category-child' : 'category-main'", $categoryRows, 'Analytics should expose subcategory rows separately');
-		$t->assertContains("'rowType' => 'category-total'", $categoryRows, 'Analytics should add a total after every category group with children');
-		$t->assertContains("\$group['amountCents'] = (int)(\$directRows[\$mainKey]['amountCents'] ?? 0)", $categoryRows, 'Category group totals should start with direct main-category bookings');
-		$t->assertContains("\$group['amountCents'] += (int)\$directRows[\$childKey]['amountCents']", $categoryRows, 'Category group totals should add every subcategory');
-		$categoryFilter = $t->methodBody('lib/Controller/AnalyticsController.php', 'filterBreakdownEntries');
-		$t->assertContains("str_starts_with(\$key, 'category:total:')", $categoryFilter, 'Analytics total-row drilldowns should include the main category and its children');
+		$t->assertContains("'p.parent_payment_partner_id AS payment_partner_parent_id'", $analytics, 'Analytics should load payment partner parent ids');
+		$t->assertContains("'parent_partner.name AS payment_partner_parent_name'", $analytics, 'Analytics should load payment partner group names');
+	},
+
+	'Legacy analytics keeps main bookings, child bookings and complete group drilldowns distinct' => function(TestRunner $t): void {
+		$analytics = localizedTestObject(\OCA\CoBudget\Controller\AnalyticsController::class, []);
+		$day = strtotime('2026-11-15');
+		$period = ['start' => $day, 'end' => strtotime('+1 day', $day), 'granularity' => 'day'];
+		foreach (['category', 'paymentPartner'] as $dimension) {
+			$id = $dimension . 'Id';
+			$name = $dimension . 'Name';
+			$prefix = $dimension === 'category' ? 'category' : 'payment-partner';
+			$mainKey = $dimension === 'category' ? 'category:main:streaming' : 'name:streaming';
+			$childKey = $prefix . ':child:streaming:netflix';
+			$totalKey = $prefix . ':total:streaming';
+			$payment = ['type' => 'expense', 'date' => $day, 'personalCents' => 1100];
+			$entries = [
+				[$id => 2, $name => 'Netflix', $dimension . 'ParentId' => 1, $dimension . 'ParentName' => 'Streaming'] + $payment,
+				[$id => 1, $name => 'Streaming', 'personalCents' => 350] + $payment,
+				[$id => 3, $name => 'Sky', $dimension . 'ParentId' => 1, $dimension . 'ParentName' => 'Streaming'] + $payment,
+				[$id => 4, $name => 'Netflix', $dimension . 'ParentId' => 5, $dimension . 'ParentName' => 'Family'] + $payment,
+				[$id => 6, $name => 'Netflix'] + $payment,
+				['type' => 'income', 'personalCents' => 4200] + $payment,
+			];
+			$breakdown = (new \ReflectionMethod($analytics, 'buildBreakdown'))->invoke($analytics, $entries, $id, $name, 'Missing', 'expense', [$entries[1]]);
+			$rows = array_column($breakdown, null, 'key');
+			$t->assertSame(350, $rows[$mainKey]['amountCents'], 'Main row counts only direct bookings');
+			$t->assertSame(true, $rows[$mainKey][$dimension === 'category' ? 'hasSubcategories' : 'hasSubpartners'], 'Parent row exposes children');
+			$t->assertSame(1100, $rows[$childKey]['amountCents'], 'Child is separate from a flat or differently grouped namesake');
+			$t->assertSame(2550, $rows[$totalKey]['amountCents'], 'Total adds all direct and child bookings exactly once');
+			$t->assertSame(3, $rows[$totalKey]['count'], 'Total excludes other groups and income');
+			if ($dimension === 'paymentPartner') {
+				$t->assertSame(350, $rows[$totalKey]['comparison']['previousCents'], 'Total comparison includes a previous window with only direct bookings');
+			}
+			$method = $dimension === 'category' ? 'buildCategoryDrilldowns' : 'buildPaymentPartnerDrilldowns';
+			$details = (new \ReflectionMethod($analytics, $method))->invoke($analytics, $entries, $period)['expense'];
+			foreach ([$mainKey => 350, $childKey => 1100, $totalKey => 2550] as $key => $amount) {
+				$t->assertSame($amount, $details[$key]['series'][0]['expenseCents'], 'The drilldown matches its direct, child or total row');
+			}
+			$t->assertSame('Streaming', $details[$childKey]['parentName'], 'Drilldown identifies its group');
+		}
+		$partners = [];
+		for ($i = 1; $i <= 10; $i++) {
+			$partners[] = ['paymentPartnerId' => $i, 'paymentPartnerName' => 'Partner ' . $i, 'personalCents' => $i * 100] + $payment;
+		}
+		$partners[] = ['paymentPartnerId' => 19, 'paymentPartnerName' => 'partner   10', 'personalCents' => 17] + $payment;
+		$flat = (new \ReflectionMethod($analytics, 'buildBreakdown'))->invoke($analytics, $partners, 'paymentPartnerId', 'paymentPartnerName', 'Missing', 'expense');
+		$t->assertSame(9, count($flat), 'Flat payment partner breakdown keeps the top eight and Other');
+		$t->assertSame(['name:partner 10', 1017], [$flat[0]['key'], $flat[0]['amountCents']], 'Flat partner names still merge case and whitespace variants');
+		$t->assertSame(['rest', 300, 2], [$flat[8]['key'], $flat[8]['amountCents'], $flat[8]['count']], 'Other retains the exact tail value and count');
 	},
 
 	'Area owners can manage shared visibility of global categories' => function(TestRunner $t): void {
@@ -851,20 +893,14 @@ return [
 
 		$breakdownRows = $t->methodBody('lib/Controller/AnalyticsController.php', 'buildBreakdownRows');
 		$t->assertContains('$id = null;', $breakdownRows, 'Analytics fallback rows should collapse into one technical none bucket');
-		$t->assertContains('$key = $this->breakdownEntryKey($entry, $idKey, $nameKey, $fallbackName)', $breakdownRows, 'Analytics breakdowns should use one grouping key for rows and drilldowns');
+		$t->assertContains('$key = $this->breakdownEntryKey($entry, $idKey, $nameKey)', $breakdownRows, 'Analytics breakdowns should use one grouping key for rows and drilldowns');
 
 		$filterBreakdownEntries = $t->methodBody('lib/Controller/AnalyticsController.php', 'filterBreakdownEntries');
-		$t->assertContains('breakdownEntryKey($entry, $idKey, $nameKey, $fallbackName) === $key', $filterBreakdownEntries, 'Analytics drilldowns should use the same grouping key as the visible rows');
+		$t->assertContains('breakdownEntryKey($entry, $idKey, $nameKey) === $key', $filterBreakdownEntries, 'Analytics drilldowns should use the same grouping key as the visible rows');
 
 		$breakdownEntryKey = $t->methodBody('lib/Controller/AnalyticsController.php', 'breakdownEntryKey');
 		$t->assertContains("return 'none'", $breakdownEntryKey, 'Analytics entry keys should collapse missing visible names into one bucket');
-		$t->assertContains('categoryEntryKey($entry, $fallbackName)', $breakdownEntryKey, 'Analytics should use hierarchy-aware category keys');
-		$t->assertContains('breakdownUsesNameKey($idKey)', $breakdownEntryKey, 'Analytics should switch payment partner breakdowns to visible-name grouping');
-		$t->assertContains("return 'name:' . \$this->normalizeBreakdownName(\$name)", $breakdownEntryKey, 'Analytics should merge duplicate visible payment partner names');
 		$t->assertContains('breakdownKey($entry[$idKey] ?? null)', $breakdownEntryKey, 'Analytics should keep Bereich breakdowns ID-based');
-
-		$breakdownUsesNameKey = $t->methodBody('lib/Controller/AnalyticsController.php', 'breakdownUsesNameKey');
-		$t->assertContains("\$idKey === 'paymentPartnerId'", $breakdownUsesNameKey, 'Analytics should group payment partners by visible name while categories use hierarchy-aware keys');
 
 		$normalizeBreakdownName = $t->methodBody('lib/Controller/AnalyticsController.php', 'normalizeBreakdownName');
 		$t->assertContains("preg_replace('/\\s+/u'", $normalizeBreakdownName, 'Analytics should normalize duplicate names before grouping');
@@ -1013,17 +1049,17 @@ return [
 
 	'Category and paymentPartner lookups include recent six-month usage counts for frequent suggestions' => function(TestRunner $t): void {
 		$usage = $t->methodBody('lib/Controller/WorkspaceAwareTrait.php', 'addRecentUsageCounts');
-		$t->assertContains("strtotime('-6 months')", $usage, 'Recent usage should use a six-month window');
-		$t->assertContains("from('cobudget_entries')", $usage, 'Recent usage should count entries');
-		$t->assertContains("eq('user_id'", $usage, 'Recent usage should be user-specific');
-		$t->assertContains("eq('workspace_id'", $usage, 'Recent usage should be workspace-specific');
+		$t->assertContains("modify('-6 months')", $usage, 'Recent usage should use a six-month window');
+		$t->assertContains("from('cobudget_entries', 'e')", $usage, 'Recent usage should count entries');
+		$t->assertContains("eq('e.user_id'", $usage, 'Recent usage should be user-specific');
+		$t->assertContains("eq('e.workspace_id'", $usage, 'Recent usage should be workspace-specific');
 		$t->assertContains('recent_usage_count', $usage, 'Recent usage should expose recent_usage_count');
 
 		$categoryIndex = $t->methodBody('lib/Controller/CategoryController.php', 'index');
-		$t->assertContains("addRecentUsageCounts(array_values(\$filtered), 'category_id', \$workspaceId)", $categoryIndex, 'Category lookup should include recent usage counts');
+		$t->assertContains("addRecentUsageCounts(array_values(\$filtered), 'category_id', \$this->getWorkspaceId(), \$includeLabelUsage)", $categoryIndex, 'Category lookup should include recent usage counts');
 
 		$paymentPartnerIndex = $t->methodBody('lib/Controller/PaymentPartnerController.php', 'index');
-		$t->assertContains("addRecentUsageCounts(array_values(\$filtered), 'payment_partner_id', \$workspaceId)", $paymentPartnerIndex, 'PaymentPartner lookup should include recent usage counts');
+		$t->assertContains("addRecentUsageCounts(array_values(\$filtered), 'payment_partner_id', \$this->getWorkspaceId(), \$includeLabelUsage)", $paymentPartnerIndex, 'PaymentPartner lookup should include recent usage counts');
 
 		$dashboardCategories = $t->methodBody('lib/Controller/EntryController.php', 'fetchDashboardCategories');
 		$t->assertContains("addRecentUsageCounts(\$categories, 'category_id', \$workspaceId)", $dashboardCategories, 'Dashboard category lookups should include recent usage counts');

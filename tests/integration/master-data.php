@@ -79,6 +79,57 @@ try {
 		$ops[] = $base + ['action' => 'update', 'id' => '@p' . $project, 'name' => '__Master Supplier__', 'details' => ['note' => $note, 'iban' => $note]];
 	}
 	$data($manager->save($ops));
+	// Payment-partner hierarchy is optional and shares the transactional parent reference contract.
+	$data($manager->save([
+		$base + ['action' => 'create', 'name' => '__Streaming__', 'projectId' => $house, 'ref' => '@group'],
+		$base + ['action' => 'create', 'name' => '__Films__', 'projectId' => $house, 'ref' => '@films'],
+		$base + ['action' => 'update', 'name' => '__Films__', 'id' => '@films', 'parentPaymentPartnerId' => '@group'],
+	]));
+	$rows = array_column($data($partners->index($house)), null, 'name');
+	$streaming = (int)$rows['__Streaming__']['id'];
+	$films = (int)$rows['__Films__']['id'];
+	$check($rows['__Films__']['parent_payment_partner_id'] === $streaming && $rows['__Films__']['parent_name'] === '__Streaming__' && $rows['__Streaming__']['has_children'], 'Lookup carries parent identity and authorized name');
+	$data($partners->update($films, '__Films__', ['note' => 'keep parent']));
+	$testParent = static fn(int $id, string $name, int $parent): int => $partners->update($id, $name, [], $parent)->getStatus();
+	$check($testParent($films, '__Films__', $films) === 400, 'Self-parent selection is rejected');
+	$check($testParent($streaming, '__Streaming__', $films) === 409, 'A parent with children cannot be moved under a child');
+	$check($partners->destroy($streaming)->getStatus() === 409, 'Parent deletion keeps its children intact');
+	$local = (int)$data($partners->create('__Personal root__'))['id'];
+	$income = (int)$data($partners->create('__Income root__', 'income', $house))['id'];
+	$peer = (int)$data($partners->create('__Games__', 'expense', $house))['id'];
+	$flatRoot = (int)$data($partners->create('__Flat provider__', 'expense', $flat))['id'];
+	foreach ([$local, $income, $flatRoot] as $unavailableParent) {
+		$check($testParent($films, '__Films__', $unavailableParent) === 400, 'Child rejects wrong workspace context, area or type');
+	}
+	$check($testParent($peer, '__Games__', $films) === 400, 'A third level is rejected');
+	$data($partners->hide($streaming, $house));
+	$check($testParent($peer, '__Games__', $streaming) === 400, 'Hidden root cannot be assigned to another child');
+	$lookup = array_column($data($partners->index($house)), null, 'id');
+	$check($lookup[$films]['parent_payment_partner_id'] === $streaming && $lookup[$films]['parent_name'] === null, 'Hidden root retains its relation without disclosing metadata in payment choices');
+	$data($partners->unhide($streaming, $house));
+	$data($partners->update($films, '__Films__', [], 0));
+	$lookup = array_column($data($partners->settingsData($house)), null, 'id');
+	$check($lookup[$films]['parent_payment_partner_id'] === null && !$lookup[$streaming]['has_children'], 'Promoting a child keeps its identity');
+	$globalParent = (int)$data($partners->adminCreate('__Global provider__'))['id'];
+	$globalChild = (int)$data($partners->adminCreate('__Global movies__'))['id'];
+	$data($partners->adminUpdate($globalChild, '__Global movies__', [], $globalParent));
+	$check($partners->adminUpdate($globalChild, '__Global movies__', [], $local)->getStatus() === 400, 'Global partner cannot take a personal parent');
+	$data($partners->update($local, '__Personal root__', [], $globalParent));
+	$alternate = $insert('payment_partners', ['name' => '__Global movies__', 'type' => 'expense', 'is_global' => 1, 'is_hidden' => 1]);
+	$check($partners->adminUpdate($alternate, '__Global movies__', ['note' => 'Archived details'])->getStatus() === 200, 'Restored global namesakes retain editable details');
+	$check($partners->adminUnhide($alternate)->getStatus() === 200, 'Global namesakes with different parents can be made visible');
+	$data($partners->adminDestroy($globalChild));
+	$globalCatalog = array_column($data($partners->adminIndex()), null, 'id');
+	$check($globalCatalog[$globalParent]['has_children'] && $partners->adminDestroy($globalParent)->getStatus() === 409, 'Global deletion protects local children outside admin catalog');
+	$check($manager->save([
+		['kind' => 'categories', 'action' => 'create', 'name' => '__Wrong kind__', 'ref' => '@category'],
+		$base + ['action' => 'update', 'id' => $local, 'name' => '__Personal root__', 'parentPaymentPartnerId' => '@category'],
+	])->getStatus() === 400, 'Payment partner parent ref must belong to partner catalog');
+	// A projection or restore can retain the same provider name under distinct parents.
+	$filmCopy = $insert('payment_partners', ['name' => '__Films__', 'type' => 'expense', 'user_id' => $uid, 'workspace_id' => $workspace, 'project_id' => $house, 'parent_payment_partner_id' => $streaming]);
+	$check($partners->update($filmCopy, '__Films__', ['note' => 'Changed contact'])->getStatus() === 200, 'Existing names under distinct parents allow contact edits');
+	$check($testParent($filmCopy, '__Films__', $peer) === 200, 'An existing duplicate can move to a different empty parent');
+	$check($testParent($filmCopy, '__Films__', 0) === 409, 'Moving an existing duplicate next to its namesake is rejected');
 	$getPartner = static function(int $project) use ($partners, $data): array {
 		return array_values(array_filter($data($partners->settingsData($project)), static fn(array $row): bool => $row['name'] === '__Master Supplier__'))[0];
 	};
@@ -151,6 +202,31 @@ try {
 		]));
 		$check(!$exists($own) && !$exists($area) && $exists($other), $kind . ': authorized row deletion removes all selected identities only');
 	}
+	// Exercise both payment-editor lookup routes against committed-looking history.
+	$lookupCategory = $insert('categories', ['name' => 'Video', 'type' => 'expense', 'user_id' => $uid, 'workspace_id' => $workspace]);
+	$lookupPartner = $insert('payment_partners', ['name' => 'Video provider', 'type' => 'expense', 'user_id' => $uid, 'workspace_id' => $workspace]);
+	$payment = ['user_id' => $uid, 'workspace_id' => $workspace, 'category_id' => $lookupCategory, 'payment_partner_id' => $lookupPartner,
+		'date' => time() - 3600, 'amount' => 1, 'amount_cents' => 100, 'type' => 'expense', 'entry_kind' => 'personal', 'is_subscription' => 1];
+	$series = $insert('entries', $payment + ['is_tax_relevant' => 1]);
+	$q = $db->getQueryBuilder();
+	$q->update('cobudget_entries')->set('recurrence_series_id', $q->createNamedParameter($series))
+		->where($q->expr()->eq('id', $q->createNamedParameter($series)))->executeStatement();
+	$insert('entries', ['recurrence_series_id' => $series, 'date' => time() - 1800] + $payment);
+	$insert('entries', $payment);
+	$insert('entries', $payment + ['is_tax_relevant' => 1]);
+	$insert('entries', ['date' => strtotime('-1 year -5 days'), 'is_tax_relevant' => 1] + $payment);
+	foreach ([['date' => strtotime('-13 months -5 days')], ['date' => time() + 86400], ['workspace_id' => $foreignWorkspace], ['user_id' => '__master_foreign__']] as $excluded) {
+		$insert('entries', $excluded + $payment);
+	}
+	foreach ([[$categories, $lookupCategory], [$partners, $lookupPartner]] as [$controller, $id]) {
+		$choices = array_column($data($controller->index(includeLabelUsage: true)), null, 'id');
+		$choice = $choices[$id];
+		$check($choice['recent_usage_count'] === 4, 'Six-month fallback excludes the previous annual payment');
+		$ordinaryChoices = array_column($data($controller->index()), null, 'id');
+		$check($ordinaryChoices[$id]['recent_usage_count'] === 4, 'Lookup without label history uses the same six-month count');
+		$check($choice['label_usage']['expense']['isSubscription'] === 2, 'Series contributes its latest choice once, alongside the independent payment');
+		$check($choice['label_usage']['expense']['isSubscription,isTaxRelevant'] === 2, 'Both labels include the annual payment recorded over a year ago');
+	}
 	// A settled projection may retain a master-data ID in another workspace.
 	foreach (['categories' => 'category_id', 'payment-partners' => 'payment_partner_id'] as $kind => $reference) {
 		$table = $kind === 'categories' ? 'categories' : 'payment_partners';
@@ -182,7 +258,7 @@ try {
 		'cobudget_workspaces' => [['id' => $workspace, 'name' => '__restore_visibility__', 'user_id' => $uid]],
 		'cobudget_projects' => [['id' => $house, 'name' => '__restore_area__', 'owner_id' => $uid, 'workspace_id' => $workspace, 'hidden_category_ids' => json_encode([(int)$child['id']]), 'hidden_payment_partner_ids' => json_encode([(int)$housePartner['id']])]],
 		'cobudget_categories' => [['id' => $child['id'], 'name' => '__restore_category__', 'type' => 'expense', 'is_global' => false, 'user_id' => $uid, 'workspace_id' => $workspace, 'project_id' => $house]],
-		'cobudget_payment_partners' => [array_diff_key($housePartner, ['in_use' => true])],
+		'cobudget_payment_partners' => [['id' => $housePartner['id'], 'name' => '__restore_partner__', 'type' => 'expense', 'is_global' => false, 'user_id' => $uid, 'workspace_id' => $workspace, 'project_id' => $house]],
 	];
 	$restore = new ReflectionMethod($backup, 'insertTablesWithGeneratedIds');
 	$maps = $restore->invoke($backup, $restoreTables);

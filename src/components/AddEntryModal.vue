@@ -492,6 +492,7 @@ export default {
 				description: '',
 				categoryId: null,
 				categoryName: '',
+				paymentPartnerId: null,
 				paymentPartnerName: '',
 				projectId: this.projectId,
 				userId: window.OC?.currentUser?.uid || '',
@@ -607,6 +608,19 @@ export default {
 			}
 
 			return hasGeneralTags;
+		},
+		selectedLookupLabels() {
+			const expense = this.entry.type === 'expense';
+			const enabled = {
+				isImportant: this.$enableImportantPayments,
+				needsReview: this.$enableReviewPayments,
+				isFixedCost: expense && this.$enableFixedCosts,
+				isChildRelated: this.$enableChildRelated,
+				isSubscription: expense && this.$enableSubscriptions,
+				isTaxRelevant: this.$enableTaxRelevant,
+				isInsurance: this.$enableInsurance,
+			};
+			return Object.keys(enabled).filter(field => enabled[field] && this.entry[field]);
 		},
 		selectedCategory() {
 			const categoryId = normalizedPositiveId(this.entry.categoryId)
@@ -1507,6 +1521,7 @@ export default {
 			this.entry.type = nextType;
 			this.entry.categoryId = null;
 			this.entry.categoryName = '';
+			this.entry.paymentPartnerId = null;
 			this.entry.paymentPartnerName = '';
 			this.closeLookup();
 
@@ -1650,11 +1665,6 @@ export default {
 
 			return this.entry.splitUserId || this.entry.userId || this.currentUserId();
 		},
-		lookupSelectSections(field, query) {
-			return this.buildSuggestionSections(this.lookupItems(field), query,
-				field === 'category' ? this.$texts.entry.allCategories() : this.$texts.entry.allPaymentPartners(),
-				field === 'category' ? ['code', 'parent_name'] : ['number'], field === 'category');
-		},
 		handleNativeLookupClose(field) {
 			if (this.focusedLookupField === field) this.focusedLookupField = null;
 		},
@@ -1672,42 +1682,66 @@ export default {
 		usageCount(item) {
 			return parseInt(item?.recent_usage_count, 10) || 0;
 		},
-		sortByName(items) {
-			return [...items].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
-		},
-		sortByUsageThenName(items) {
-			return [...items].sort((a, b) => {
-				const usageDiff = this.usageCount(b) - this.usageCount(a);
-				if (usageDiff !== 0) {
-					return usageDiff;
+		lookupRank(item) {
+			let matches = 0;
+			let uses = 0;
+			const selected = this.selectedLookupLabels;
+			if (selected.length) {
+				for (const [combination, count] of Object.entries(item.label_usage?.[this.entry.type] || {})) {
+					const overlap = combination.split(',').filter(field => selected.includes(field)).length;
+					if (overlap > matches) {
+						matches = overlap;
+						uses = count;
+					} else if (overlap === matches && overlap > 0) {
+						uses += count;
+					}
 				}
-
-				return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
-			});
+			}
+			return { item, matches, uses: matches ? uses : this.usageCount(item) };
 		},
-		buildSuggestionSections(items, query, allLabel, additionalSearchFields = [], hierarchical = false) {
+		groupLookupResults(orderedItems, available) {
+			const byId = new Map(available.map(item => [Number(item.id), item]));
+			const groups = new Map();
+			// The first result in each group sets its position. Add only children present in the results.
+			for (const item of orderedItems) {
+				const parent = byId.get(categoryParentId(item));
+				const root = parent || item;
+				const id = Number(root.id);
+				if (!groups.has(id)) groups.set(id, [root]);
+				if (parent) groups.get(id).push(item);
+			}
+			return [...groups.values()].flat();
+		},
+		lookupSelectSections(field, query) {
+			const items = this.lookupItems(field);
+			const isPartner = field === 'paymentPartner';
+			const additionalSearchFields = isPartner ? ['number', 'parent_name'] : ['code', 'parent_name'];
 			const normalizedQuery = String(query || '').trim().toLowerCase();
 			const searchFields = ['name', ...additionalSearchFields];
 			const candidates = normalizedQuery
 				? items.filter(item => searchFields.some(field => String(item?.[field] ?? '').toLowerCase().includes(normalizedQuery)))
 				: items;
 
-			const frequent = this.sortByUsageThenName(candidates)
-				.filter(item => this.usageCount(item) > 0)
-				.slice(0, 5);
-			const frequentIds = new Set(frequent.map(item => item.id));
-			const remainingItems = candidates.filter(item => !frequentIds.has(item.id));
-			const remaining = hierarchical
-				? sortCategoriesHierarchically(remainingItems)
-				: this.sortByName(remainingItems);
+			const frequent = candidates.map(item => this.lookupRank(item))
+				.filter(rank => rank.uses > 0)
+				.sort((a, b) => b.matches - a.matches || b.uses - a.uses
+					|| a.item.name.localeCompare(b.item.name, undefined, { sensitivity: 'base' })
+					|| Number(a.item.id) - Number(b.item.id))
+				.slice(0, 5)
+				.map(rank => rank.item);
 
-			if (normalizedQuery || frequent.length === 0) {
-				return [{ label: '', items: [...frequent, ...remaining] }];
+			if (normalizedQuery) {
+				const frequentIds = new Set(frequent.map(item => item.id));
+				const remaining = candidates.filter(item => !frequentIds.has(item.id));
+				const matches = [...frequent, ...sortCategoriesHierarchically(remaining)];
+				return [{ label: '', items: this.groupLookupResults(matches, items) }];
 			}
 
+			if (!frequent.length) return [{ label: '', items: sortCategoriesHierarchically(candidates) }];
+
 			return [
-				{ label: this.$texts.entry.frequentlyUsed(), items: frequent },
-				{ label: allLabel, items: remaining }
+				{ label: this.$texts.entry.frequentlyUsed(), items: this.groupLookupResults(frequent, items), shortcuts: true },
+				{ label: isPartner ? this.$texts.entry.allPaymentPartners() : this.$texts.entry.allCategories(), items: sortCategoriesHierarchically(candidates) }
 			];
 		},
 		lookupValue(field) {
@@ -1779,6 +1813,7 @@ export default {
 			}
 
 			this.invalidateCategorySuggestion(true);
+			this.entry.paymentPartnerId = null;
 			this.entry.paymentPartnerName = name;
 			this.closeLookup();
 			this.advanceToCategoryLookup();
@@ -1792,13 +1827,15 @@ export default {
 		resetScopedLookups() {
 			this.entry.categoryId = null;
 			this.entry.categoryName = '';
+			this.entry.paymentPartnerId = null;
 			this.entry.paymentPartnerName = '';
 			this.closeLookup();
 		},
 		selectedGlobalLookupNames() {
+			const partner = this.selectedPaymentPartner();
 			return {
 				category: this.selectedGlobalLookupName('category'),
-				paymentPartner: this.selectedGlobalLookupName('paymentPartner')
+				paymentPartnerId: this.isGlobalLookupItem(partner) ? partner.id : null
 			};
 		},
 		selectedGlobalLookupName(field) {
@@ -1823,11 +1860,12 @@ export default {
 		},
 		restoreGlobalLookupNames(globalLookups) {
 			const categoryName = String(globalLookups?.category || '').trim();
-			const paymentPartnerName = String(globalLookups?.paymentPartner || '').trim();
+			const partner = this.filteredPaymentPartners.find(item => this.isGlobalLookupItem(item) && Number(item.id) === Number(globalLookups?.paymentPartnerId));
 			const category = this.globalLookupItem('category', categoryName);
 			this.entry.categoryId = category ? normalizedPositiveId(category.id) : null;
 			this.entry.categoryName = category ? String(category.name || '').trim() : '';
-			this.entry.paymentPartnerName = this.globalLookupExists('paymentPartner', paymentPartnerName) ? paymentPartnerName : '';
+			this.entry.paymentPartnerId = partner?.id ?? null;
+			this.entry.paymentPartnerName = partner?.name ?? '';
 		},
 		globalLookupItem(field, name) {
 			if (!name) {
@@ -1839,9 +1877,6 @@ export default {
 					&& String(item.name || '').trim().localeCompare(name, undefined, { sensitivity: 'base' }) === 0;
 			}) || null;
 		},
-		globalLookupExists(field, name) {
-			return this.globalLookupItem(field, name) !== null;
-		},
 		clearLookupValue(field) {
 			if (field === 'category') {
 				this.invalidateCategorySuggestion();
@@ -1850,6 +1885,7 @@ export default {
 				this.categorySelectionSource = null;
 			} else {
 				this.invalidateCategorySuggestion(true);
+				this.entry.paymentPartnerId = null;
 				this.entry.paymentPartnerName = '';
 			}
 			this.openLookup(field);
@@ -1873,6 +1909,7 @@ export default {
 		},
 		selectPaymentPartnerSuggestion(paymentPartner) {
 			this.invalidateCategorySuggestion(true);
+			this.entry.paymentPartnerId = normalizedPositiveId(paymentPartner.id);
 			this.entry.paymentPartnerName = paymentPartner.name;
 			this.closeLookup();
 			this.advanceToCategoryLookup();
@@ -1886,6 +1923,8 @@ export default {
 			}
 		},
 		selectedPaymentPartner() {
+			const id = normalizedPositiveId(this.entry.paymentPartnerId);
+			if (id !== null) return this.filteredPaymentPartners.find(item => Number(item.id) === id) || null;
 			const value = String(this.entry.paymentPartnerName || '').trim();
 			if (!value) {
 				return null;
@@ -1989,6 +2028,7 @@ export default {
 					description: entryToEdit.description || '',
 					categoryId: this.sourceCategoryId(entryToEdit),
 					categoryName: entryToEdit.category_name || '',
+					paymentPartnerId: normalizedPositiveId(entryToEdit.payment_partner_id ?? entryToEdit.paymentPartnerId),
 					paymentPartnerName: entryToEdit.paymentPartner || (() => {
 						if (!entryToEdit.payment_partner_id) return '';
 						const pay = this.paymentPartners.find(p => p.id === entryToEdit.payment_partner_id);
@@ -2021,6 +2061,7 @@ export default {
 					description: entryToDuplicate.description || '',
 					categoryId: this.sourceCategoryId(entryToDuplicate),
 					categoryName: entryToDuplicate.category_name || '',
+					paymentPartnerId: normalizedPositiveId(entryToDuplicate.payment_partner_id ?? entryToDuplicate.paymentPartnerId),
 					paymentPartnerName: entryToDuplicate.paymentPartner || (() => {
 						if (!entryToDuplicate.payment_partner_id) return '';
 						const pay = this.paymentPartners.find(p => p.id === entryToDuplicate.payment_partner_id);
@@ -2078,6 +2119,7 @@ export default {
 					description: '',
 					categoryId: null,
 					categoryName: '',
+					paymentPartnerId: null,
 					paymentPartnerName: '',
 					projectId: defaultProjectId || this.projectId,
 					userId: this.currentUserId(),
@@ -2109,6 +2151,8 @@ export default {
 			const sourceEntry = entryToEdit || entryToDuplicate || null;
 			if (reuseLoadedData) {
 				this.normalizeNewEntryArea();
+				// The saved or deleted payment changes the lookup rankings for the next entry.
+				await this.fetchDataLists(this.entry.projectId);
 				this.syncLookupNamesFromIds(sourceEntry);
 				this.syncEntryUserWithProject(this.entry.userId);
 				this.isInitializingEntry = false;
@@ -2317,11 +2361,14 @@ export default {
 		async fetchDataLists(projectId = this.entry.projectId) {
 			this.lookupsError = '';
 			try {
-				const params = this.$enableProjects && projectId ? { projectId } : {};
-				const catRes = await axios.get(generateUrl('/apps/cobudget/api/categories'), { params })
-				this.categories = sortCategoriesHierarchically(catRes.data || [])
-				const payRes = await axios.get(generateUrl('/apps/cobudget/api/payment-partners'), { params })
-				this.paymentPartners = (payRes.data || []).sort((a, b) => a.name.localeCompare(b.name))
+				const params = { includeLabelUsage: true };
+				if (this.$enableProjects && projectId) params.projectId = projectId;
+				const [catRes, payRes] = await Promise.all([
+					axios.get(generateUrl('/apps/cobudget/api/categories'), { params }),
+					axios.get(generateUrl('/apps/cobudget/api/payment-partners'), { params }),
+				]);
+				this.categories = sortCategoriesHierarchically(catRes.data || []);
+				this.paymentPartners = (payRes.data || []).sort((a, b) => a.name.localeCompare(b.name));
 			} catch (e) {
 				this.categories = [];
 				this.paymentPartners = [];
@@ -2490,28 +2537,28 @@ export default {
 					categoryId = null;
 				}
 
-				let paymentPartnerId = null;
+				let paymentPartnerId = normalizedPositiveId(this.entry.paymentPartnerId);
 				const rawPaymentPartnerName = this.entry.paymentPartnerName || '';
-				if (typeof rawPaymentPartnerName === 'string' && rawPaymentPartnerName.trim() !== '') {
+				if (paymentPartnerId === null && typeof rawPaymentPartnerName === 'string' && rawPaymentPartnerName.trim() !== '') {
 					const pName = rawPaymentPartnerName.trim();
-					let pay = (this.paymentPartners || []).find(p => p && p.name && String(p.name).toLowerCase() === String(pName).toLowerCase());
+					const pay = this.filteredPaymentPartners.find(p => p && p.name && String(p.name).toLowerCase() === String(pName).toLowerCase());
 					if (!pay) {
-							const res = await axios.post(generateUrl('/apps/cobudget/api/payment-partners'), {
+						const res = await axios.post(generateUrl('/apps/cobudget/api/payment-partners'), {
+							name: pName,
+							type: this.entry.type,
+							projectId: this.entry.projectId || null
+						});
+						paymentPartnerId = res.data.id;
+						this.paymentPartners = [
+							...this.paymentPartners,
+							{
+								...res.data,
+								id: paymentPartnerId,
 								name: pName,
 								type: this.entry.type,
-								projectId: this.entry.projectId || null
-							});
-							paymentPartnerId = res.data.id;
-							this.paymentPartners = [
-								...this.paymentPartners,
-								{
-									...res.data,
-									id: paymentPartnerId,
-									name: pName,
-									type: this.entry.type,
-									project_id: this.entry.projectId || null
-								}
-							].sort((a, b) => a.name.localeCompare(b.name));
+								project_id: this.entry.projectId || null
+							}
+						].sort((a, b) => a.name.localeCompare(b.name));
 					} else {
 						paymentPartnerId = pay.id;
 					}

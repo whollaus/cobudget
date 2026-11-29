@@ -18,6 +18,14 @@ class DataIntegrityService {
 			'repairAction' => 'clear',
 		],
 		[
+			'sourceTable' => 'cobudget_payment_partners',
+			'sourceLabel' => 'Payment partners',
+			'column' => 'parent_payment_partner_id',
+			'targetTable' => 'cobudget_payment_partners',
+			'targetLabel' => 'Payment partner',
+			'repairAction' => 'clear',
+		],
+		[
 			'sourceTable' => 'cobudget_entries',
 			'sourceLabel' => 'Payments',
 			'column' => 'category_id',
@@ -337,37 +345,43 @@ class DataIntegrityService {
 		$target = self::MERGE_TARGETS[$kind];
 		$table = (string)$target['table'];
 		$referenceColumn = (string)$target['referenceColumn'];
-		$keepRow = $this->nameRowById($table, $keepId);
-		if ($keepRow === null) {
-			throw new \InvalidArgumentException('Target record not found.');
-		}
-
-		$removedRows = [];
-		foreach ($mergeIds as $mergeId) {
-			$mergeRow = $this->nameRowById($table, $mergeId);
-			if ($mergeRow === null) {
-				throw new \InvalidArgumentException($this->l10n->t('Duplicate record %s not found.', [$mergeId]));
-			}
-			$this->assertRowsCanBeMerged($keepRow, $mergeRow);
-			$removedRows[] = $mergeRow;
-		}
-
-		$result = [
-			'kind' => $kind,
-			'label' => $this->l10n->t((string)$target['label']),
-			'name' => trim((string)$keepRow['name']),
-			'type' => (string)($keepRow['type'] ?? ''),
-			'keepId' => $keepId,
-			'mergedIds' => $mergeIds,
-			'entriesUpdated' => 0,
-			'budgetGoalsUpdated' => 0,
-			'subcategoriesUpdated' => 0,
-			'areaVisibilityUpdated' => 0,
-			'removedRows' => 0,
-		];
-
 		$this->db->beginTransaction();
 		try {
+			// Serialize with hierarchy edits and deletes before inspecting the target and siblings.
+			if ($this->db->getDatabaseProvider() !== 'sqlite') {
+				$lock = $this->db->getQueryBuilder();
+				$lock->select('id')->from($table)
+					->where($lock->expr()->in('id', $lock->createNamedParameter([...$mergeIds, $keepId], \OCP\DB\QueryBuilder\IQueryBuilder::PARAM_INT_ARRAY)))
+					->orderBy('id')->forUpdate();
+				$lock->executeQuery()->closeCursor();
+			}
+			$keepRow = $this->nameRowById($table, $keepId);
+			if ($keepRow === null) {
+				throw new \InvalidArgumentException('Target record not found.');
+			}
+
+			foreach ($mergeIds as $mergeId) {
+				$mergeRow = $this->nameRowById($table, $mergeId);
+				if ($mergeRow === null) {
+					throw new \InvalidArgumentException($this->l10n->t('Duplicate record %s not found.', [$mergeId]));
+				}
+				$this->assertRowsCanBeMerged($keepRow, $mergeRow);
+			}
+
+			$result = [
+				'kind' => $kind,
+				'label' => $this->l10n->t((string)$target['label']),
+				'name' => trim((string)$keepRow['name']),
+				'type' => (string)($keepRow['type'] ?? ''),
+				'keepId' => $keepId,
+				'mergedIds' => $mergeIds,
+				'entriesUpdated' => 0,
+				'budgetGoalsUpdated' => 0,
+				'subcategoriesUpdated' => 0,
+				'areaVisibilityUpdated' => 0,
+				'removedRows' => 0,
+			];
+
 			$result['entriesUpdated'] = $this->replaceReferences('cobudget_entries', $referenceColumn, $keepId, $mergeIds);
 			if ($target['criteriaField'] !== null) {
 				$result['budgetGoalsUpdated'] = $this->replaceBudgetCriteriaReferences((string)$target['criteriaField'], $keepId, $mergeIds);
@@ -377,6 +391,7 @@ class DataIntegrityService {
 				$result['areaVisibilityUpdated'] = $this->replaceProjectHiddenLookupReferences('hidden_category_ids', $keepId, $mergeIds);
 			}
 			if ($kind === 'payment_partner') {
+				$result['subpartnersUpdated'] = $this->replaceReferences('cobudget_payment_partners', 'parent_payment_partner_id', $keepId, $mergeIds);
 				$result['areaVisibilityUpdated'] = $this->replaceProjectHiddenLookupReferences('hidden_payment_partner_ids', $keepId, $mergeIds);
 			}
 			$result['removedRows'] = $this->deleteRows($table, $mergeIds);
@@ -414,7 +429,38 @@ class DataIntegrityService {
 		return $issues;
 	}
 
+	/** @return list<int> IDs with a missing, nested or incompatible root. */
+	public function invalidLookupParentIds(array $rows, string $parentColumn): array {
+		$byId = array_column($rows, null, 'id');
+		$invalid = [];
+		foreach ($byId as $id => $row) {
+			if (!isset($row[$parentColumn])) {
+				continue;
+			}
+			$parent = $byId[(int)$row[$parentColumn]] ?? null;
+			if ($parent === null || isset($parent[$parentColumn]) || ($parent['type'] ?? '') !== ($row['type'] ?? '')) {
+				$invalid[] = (int)$id;
+				continue;
+			}
+			if ($this->boolValue($parent['is_global'] ?? false)) {
+				continue;
+			}
+			$workspace = $this->nullableId($row['workspace_id'] ?? null);
+			$project = $this->nullableId($row['project_id'] ?? null);
+			if ($this->boolValue($row['is_global'] ?? false) || $workspace === null
+				|| $workspace !== $this->nullableId($parent['workspace_id'] ?? null)
+				|| $project !== $this->nullableId($parent['project_id'] ?? null)
+				|| ($project === null && (string)($row['user_id'] ?? '') !== (string)($parent['user_id'] ?? ''))) {
+				$invalid[] = (int)$id;
+			}
+		}
+		return $invalid;
+	}
+
 	private function sourceIdsWithInvalidReference(string $sourceTable, string $column, string $targetTable): array {
+		if ($sourceTable === $targetTable && in_array($column, ['parent_category_id', 'parent_payment_partner_id'], true)) {
+			return $this->invalidLookupParentIds($this->nameRows($sourceTable), $column);
+		}
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id', $column)
 			->from($sourceTable)
@@ -459,6 +505,7 @@ class DataIntegrityService {
 					(string)($row['type'] ?? ''),
 					$this->normalizeVisibleName($name),
 					$this->duplicateScopeKey($row),
+					(int)($row['parent_category_id'] ?? $row['parent_payment_partner_id'] ?? 0),
 				]);
 				if (!isset($groups[$key])) {
 					$groups[$key] = [
@@ -499,6 +546,8 @@ class DataIntegrityService {
 		$columns = ['id', 'name', 'type', 'user_id', 'is_global', 'is_hidden', 'workspace_id', 'project_id'];
 		if ($table === 'cobudget_categories') {
 			$columns[] = 'parent_category_id';
+		} else {
+			$columns[] = 'parent_payment_partner_id';
 		}
 
 		$qb = $this->db->getQueryBuilder();
@@ -516,6 +565,8 @@ class DataIntegrityService {
 		$columns = ['id', 'name', 'type', 'user_id', 'is_global', 'is_hidden', 'workspace_id', 'project_id'];
 		if ($table === 'cobudget_categories') {
 			$columns[] = 'parent_category_id';
+		} else {
+			$columns[] = 'parent_payment_partner_id';
 		}
 
 		$qb = $this->db->getQueryBuilder();
@@ -545,11 +596,9 @@ class DataIntegrityService {
 		if (!$this->rowsHaveSameDuplicateScope($keepRow, $mergeRow)) {
 			throw new \InvalidArgumentException('Duplicates can only be merged within the same user, workspace and area.');
 		}
-		$hasCategoryHierarchy = array_key_exists('parent_category_id', $keepRow)
-			|| array_key_exists('parent_category_id', $mergeRow);
-		if ($hasCategoryHierarchy
-			&& $this->nullableId($keepRow['parent_category_id'] ?? null) !== $this->nullableId($mergeRow['parent_category_id'] ?? null)) {
-			throw new \InvalidArgumentException('Duplicate categories can only be merged within the same main category.');
+		$parentColumn = array_key_exists('parent_category_id', $keepRow) ? 'parent_category_id' : 'parent_payment_partner_id';
+		if ($this->nullableId($keepRow[$parentColumn] ?? null) !== $this->nullableId($mergeRow[$parentColumn] ?? null)) {
+			throw new \InvalidArgumentException('Duplicates can only be merged within the same parent.');
 		}
 	}
 

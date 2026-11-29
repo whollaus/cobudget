@@ -49,10 +49,10 @@ the selected metric and perspective explicitly.
 
 Group by categories, payment partners, or labels and tags. Equal category/partner
 names combine across areas, ignoring capitalization and repeated whitespace;
-category parent paths and income/expense types remain distinct. Expand the origin
+parent paths and income/expense types remain distinct. Expand the origin
 areas to inspect subtotals. This changes presentation, not stored records.
 
-Categories retain subcategories and direct assignments to their parent. Unassigned
+A parent category or payment partner includes payments assigned directly to it and to its children. Expand the parent to see the direct assignments and each child separately. Unassigned
 categories and partners remain visible. Label/tag rows may overlap: each payment
 counts only once in the corresponding financial total. In Labels & tags, payments
 without enabled labels or matching tags do not enter that grouped population.

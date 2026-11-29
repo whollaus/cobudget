@@ -584,7 +584,7 @@ class UserResetService {
 		return (int)$this->db->lastInsertId('*PREFIX*cobudget_entries');
 	}
 
-	private function personalReferenceIdForTransfer(string $table, ?int $sourceId, string $recipientUserId, int $workspaceId): ?int {
+	private function personalReferenceIdForTransfer(string $table, ?int $sourceId, string $recipientUserId, int $workspaceId, bool $asParent = false): ?int {
 		if ($sourceId === null || $sourceId <= 0 || !in_array($table, ['cobudget_categories', 'cobudget_payment_partners'], true)) {
 			return null;
 		}
@@ -604,17 +604,13 @@ class UserResetService {
 
 		$name = trim((string)($source['name'] ?? ''));
 		$type = (string)($source['type'] ?? 'expense');
-		$parentCategoryId = null;
-		if ($table === 'cobudget_categories') {
-			$sourceParentId = empty($source['parent_category_id']) ? null : (int)$source['parent_category_id'];
-			if ($sourceParentId !== null && $sourceParentId !== $sourceId) {
-				$parentCategoryId = $this->personalReferenceIdForTransfer(
-					'cobudget_categories',
-					$sourceParentId,
-					$recipientUserId,
-					$workspaceId
-				);
+		$parentColumn = $table === 'cobudget_categories' ? 'parent_category_id' : 'parent_payment_partner_id';
+		$parentId = empty($source[$parentColumn]) ? null : (int)$source[$parentColumn];
+		if ($parentId !== null) {
+			if ($asParent || $parentId === $sourceId) {
+				throw new \RuntimeException('Invalid lookup hierarchy.');
 			}
+			$parentId = $this->personalReferenceIdForTransfer($table, $parentId, $recipientUserId, $workspaceId, true);
 		}
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id')
@@ -627,12 +623,10 @@ class UserResetService {
 			->andWhere($qb->expr()->eq('name', $qb->createNamedParameter($name)))
 			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter($type)))
 			->setMaxResults(1);
-		if ($table === 'cobudget_categories') {
-			if ($parentCategoryId === null) {
-				$qb->andWhere($qb->expr()->isNull('parent_category_id'));
-			} else {
-				$qb->andWhere($qb->expr()->eq('parent_category_id', $qb->createNamedParameter($parentCategoryId, \PDO::PARAM_INT)));
-			}
+		if ($parentId === null) {
+			$qb->andWhere($qb->expr()->isNull($parentColumn));
+		} else {
+			$qb->andWhere($qb->expr()->eq($parentColumn, $qb->createNamedParameter($parentId, \PDO::PARAM_INT)));
 		}
 		$existing = $this->fetchOne($qb);
 		if ($existing !== null) {
@@ -641,6 +635,7 @@ class UserResetService {
 
 		$insert = $this->db->getQueryBuilder();
 		$values = [
+			$parentColumn => $insert->createNamedParameter($parentId, $parentId === null ? \PDO::PARAM_NULL : \PDO::PARAM_INT),
 			'name' => $insert->createNamedParameter($name),
 			'is_global' => $insert->createNamedParameter(false, \PDO::PARAM_BOOL),
 			'user_id' => $insert->createNamedParameter($recipientUserId),
@@ -655,10 +650,6 @@ class UserResetService {
 			$values['code'] = $insert->createNamedParameter(
 				$categoryCode === '' ? null : $categoryCode,
 				$categoryCode === '' ? \PDO::PARAM_NULL : \PDO::PARAM_STR
-			);
-			$values['parent_category_id'] = $insert->createNamedParameter(
-				$parentCategoryId,
-				$parentCategoryId === null ? \PDO::PARAM_NULL : \PDO::PARAM_INT
 			);
 		} else {
 			foreach (self::PAYMENT_PARTNER_DETAIL_COLUMNS as $column) {

@@ -652,7 +652,7 @@ final class EntryProjectionService {
 		return $row === false ? null : (int)$row['id'];
 	}
 
-	private function personalPaymentPartnerId(int $partnerId, int $projectId, string $userId, int $workspaceId): int {
+	private function personalPaymentPartnerId(int $partnerId, int $projectId, string $userId, int $workspaceId, bool $asParent = false): int {
 		$cacheKey = $projectId . ':' . $partnerId . ':' . $userId . ':' . $workspaceId;
 		if ($this->batchCacheEnabled && isset($this->personalPartnerCache[$cacheKey])) {
 			return $this->personalPartnerCache[$cacheKey];
@@ -669,7 +669,14 @@ final class EntryProjectionService {
 			return $partnerId;
 		}
 
-		$existing = $this->personalLookupId('cobudget_payment_partners', (string)$row['name'], (string)$row['type'], $userId, $workspaceId);
+		$parentId = empty($row['parent_payment_partner_id']) ? null : (int)$row['parent_payment_partner_id'];
+		if ($parentId !== null) {
+			if ($asParent || $parentId === $partnerId) {
+				throw new \RuntimeException('Invalid payment partner hierarchy.');
+			}
+			$parentId = $this->personalPaymentPartnerId($parentId, $projectId, $userId, $workspaceId, true);
+		}
+		$existing = $this->personalPaymentPartnerLookupId((string)$row['name'], (string)$row['type'], $userId, $workspaceId, $parentId);
 		if ($existing !== null) {
 			if ($this->batchCacheEnabled) {
 				$this->personalPartnerCache[$cacheKey] = $existing;
@@ -679,6 +686,7 @@ final class EntryProjectionService {
 
 		$insert = $this->db->getQueryBuilder();
 		$values = [
+			'parent_payment_partner_id' => $insert->createNamedParameter($parentId, $parentId === null ? \PDO::PARAM_NULL : \PDO::PARAM_INT),
 			'name' => $insert->createNamedParameter((string)$row['name']),
 			'is_global' => $insert->createNamedParameter(false, \PDO::PARAM_BOOL),
 			'user_id' => $insert->createNamedParameter($userId),
@@ -704,16 +712,21 @@ final class EntryProjectionService {
 		return $resolvedId;
 	}
 
-	private function personalLookupId(string $table, string $name, string $type, string $userId, int $workspaceId): ?int {
+	private function personalPaymentPartnerLookupId(string $name, string $type, string $userId, int $workspaceId, ?int $parentId): ?int {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id')
-			->from($table)
+			->from('cobudget_payment_partners')
 			->where($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)))
 			->andWhere($qb->expr()->eq('workspace_id', $qb->createNamedParameter($workspaceId, \PDO::PARAM_INT)))
 			->andWhere($qb->expr()->isNull('project_id'))
 			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter($type)))
 			->andWhere($qb->expr()->eq($qb->createFunction('LOWER(name)'), $qb->createNamedParameter(mb_strtolower(trim($name)))))
 			->setMaxResults(1);
+		if ($parentId === null) {
+			$qb->andWhere($qb->expr()->isNull('parent_payment_partner_id'));
+		} else {
+			$qb->andWhere($qb->expr()->eq('parent_payment_partner_id', $qb->createNamedParameter($parentId, \PDO::PARAM_INT)));
+		}
 		$value = $qb->executeQuery()->fetchOne();
 
 		return $value === false ? null : (int)$value;

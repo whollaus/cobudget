@@ -1,6 +1,14 @@
 OC.L10N.register(
     "cobudget",
 {
+    "A payment partner with children cannot become a child.": "Ein Zahlungspartner mit untergeordneten Partnern kann selbst nicht untergeordnet werden.",
+    "Payment partner has children and cannot be deleted.": "Dieser Zahlungspartner hat untergeordnete Partner und kann nicht gelöscht werden.",
+    "The parent payment partner is no longer available. Reload the table.": "Der übergeordnete Zahlungspartner ist nicht mehr verfügbar. Lade die Tabelle neu.",
+    "Parent payment partner (optional)": "Übergeordneter Zahlungspartner (optional)",
+    "No parent partner": "Kein Hauptpartner",
+    "A payment partner cannot be its own parent.": "Ein Zahlungspartner kann nicht sein eigener übergeordneter Partner sein.",
+    "Parent payment partner not found or not available in this context.": "Der übergeordnete Zahlungspartner wurde nicht gefunden oder ist in diesem Bereich nicht verfügbar.",
+    "Only a top-level payment partner of the same type can be selected as parent.": "Als übergeordneten Zahlungspartner kannst du nur einen Partner desselben Typs auf der obersten Ebene auswählen.",
     "CoBudget update available": "CoBudget Update verfügbar",
     "Version {version} is available.": "Version {version} ist verfügbar.",
     "Reload now": "Jetzt neu laden",
@@ -465,6 +473,7 @@ OC.L10N.register(
     "Delete": "Löschen",
     "Download": "Herunterladen",
     "Global": "Global",
+    "Main payment partner": "Hauptzahlungspartner",
     "Main category": "Hauptkategorie",
     "Subcategory": "Unterkategorie",
     "Parent category (optional)": "Übergeordnete Kategorie (optional)",

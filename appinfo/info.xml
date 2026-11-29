@@ -13,7 +13,7 @@ The web app is designed for smartphones and tablets too. You can record payments
 
 CoBudget does not connect to bank accounts. Its reports are based on the payments you record.
 
-- Track income and expenses with categories, payment partners, labels and tags
+- Track income and expenses with two-level categories and payment partners, labels and tags. Selected labels prioritize matching categories and payment partners.
 - Plan recurring payments and budget goals; explore reports, comparisons and forecasts
 - Share a household, trip or small-group area: record who paid, choose the split and settle outstanding balances
 - Keep receipts in Nextcloud Files and manage independent or payment-linked reminders
@@ -33,7 +33,7 @@ Die Web-App ist auch für Smartphones und Tablets ausgelegt. So kannst du Zahlun
 
 CoBudget hat keine Anbindung an Bankkonten. Die Auswertungen beruhen auf den Zahlungen, die du erfasst.
 
-- Einnahmen und Ausgaben mit Kategorien, Zahlungspartnern, Labels und Tags erfassen
+- Einnahmen und Ausgaben mit zweistufigen Kategorien und Zahlungspartnern, Labels und Tags erfassen. Ausgewählte Labels zeigen passende Kategorien und Zahlungspartner zuerst.
 - Wiederkehrende Zahlungen und Budgetziele planen; Auswertungen, Vergleiche und Prognosen nutzen
 - Bereiche für Haushalt, Reise oder kleine Gruppen teilen: festhalten, wer bezahlt hat, Anteile wählen und offene Salden abrechnen
 - Belege in Nextcloud Files ablegen und eigene oder zahlungsbezogene Erinnerungen verwalten
@@ -53,7 +53,7 @@ L’application web est également adaptée aux smartphones et aux tablettes. Vo
 
 CoBudget ne se connecte pas aux comptes bancaires. Les rapports reposent sur les paiements que vous enregistrez.
 
-- Suivez revenus et dépenses avec catégories, partenaires de paiement, libellés et tags
+- Suivez revenus et dépenses avec catégories et partenaires de paiement sur deux niveaux, libellés et tags. Les libellés sélectionnés placent les catégories et partenaires de paiement correspondants en tête des suggestions.
 - Planifiez paiements récurrents et objectifs budgétaires ; consultez rapports, comparaisons et prévisions
 - Partagez un espace pour le foyer, un voyage ou un petit groupe : indiquez qui a payé, répartissez les frais et soldez les comptes
 - Conservez les justificatifs dans Nextcloud Files et gérez des rappels autonomes ou liés à un paiement
@@ -73,7 +73,7 @@ La aplicación web también está adaptada a móviles y tabletas. Así puedes re
 
 CoBudget no se conecta a cuentas bancarias. Los informes se basan en los pagos que registras.
 
-- Registra ingresos y gastos con categorías, destinatarios de pagos, etiquetas y tags
+- Registra ingresos y gastos con categorías y destinatarios de pagos de dos niveles, etiquetas y tags. Las etiquetas seleccionadas dan prioridad a las categorías y los destinatarios de pago correspondientes.
 - Planifica pagos recurrentes y objetivos de presupuesto; consulta informes, comparaciones y previsiones
 - Comparte áreas para el hogar, viajes o grupos pequeños: indica quién pagó, elige el reparto y liquida saldos pendientes
 - Guarda justificantes en Nextcloud Files y gestiona recordatorios independientes o vinculados a pagos
@@ -87,7 +87,7 @@ CoBudget no se conecta a cuentas bancarias. Los informes se basan en los pagos q
 Disponible en inglés, alemán, francés y español. Guarda los justificantes por separado en Nextcloud Files. Si restauras una copia antigua o mueves un justificante, puede que debas adjuntar el archivo de nuevo.
 
 CoBudget requiere Nextcloud 34 o posterior.]]></description>
-	<version>1.3.2</version>
+	<version>1.3.3</version>
     <licence>AGPL-3.0-or-later</licence>
     <author homepage="https://hollaus-it.at/">Wolfgang Hollaus</author>
     <namespace>CoBudget</namespace>

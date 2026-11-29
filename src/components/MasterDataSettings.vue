@@ -38,7 +38,7 @@
 				<form class="master-editor" :aria-busy="saving" @submit.prevent="save">
 					<h2 :id="editorTitleId">{{ editorHeading }}</h2>
 					<div class="master-editor-body">
-						<div class="master-identity" :class="{ 'master-identity-category': editor.kind === 'categories' }">
+						<div class="master-identity">
 							<NcFormGroup class="master-identity-field cobudget-form-group" :aria-describedby="identityReadOnlyHint ? `${editorTitleId}-identity-hint` : undefined">
 								<template #label><label class="cobudget-form-label" :for="`${editorTitleId}-name`">{{ $texts.masterData.entryLabel() }}</label></template>
 								<div class="master-name-input">
@@ -46,8 +46,8 @@
 									<IconPicker v-if="editor.kind === 'categories'" button-trigger :value="editor.icon" @input="changeIcon" :disabled="!canEditName || saving || refreshRequired" />
 								</div>
 							</NcFormGroup>
-							<NcFormGroup v-if="editor.kind === 'categories'" class="master-identity-field master-parent-field cobudget-form-group" :description="parentReadOnlyHint || undefined" :aria-describedby="identityReadOnlyHint ? `${editorTitleId}-identity-hint` : undefined">
-								<template #label><label class="cobudget-form-label" :for="`${editorTitleId}-parent`">{{ $texts.common.parentCategoryOptional() }}</label></template>
+							<NcFormGroup class="master-identity-field master-parent-field cobudget-form-group" :description="parentReadOnlyHint || undefined" :aria-describedby="identityReadOnlyHint ? `${editorTitleId}-identity-hint` : undefined">
+								<template #label><label class="cobudget-form-label" :for="`${editorTitleId}-parent`">{{ editor.kind === 'categories' ? $texts.common.parentCategoryOptional() : $texts.common.parentPaymentPartnerOptional() }}</label></template>
 								<NcSelect class="cobudget-native-select" :input-id="`${editorTitleId}-parent`" label-outside :model-value="selectedParent" :options="parentChoices" label="name" :clearable="false" :disabled="!canEditName || saving || refreshRequired || editorHasChildren" @update:model-value="changeParent" />
 							</NcFormGroup>
 						</div>
@@ -181,7 +181,8 @@ export default {
 			return this.$texts.masterData.identityPermissionReadOnly()
 		},
 		parentReadOnlyHint() {
-			return this.canEditName && this.editorHasChildren ? this.$texts.masterData.parentChildrenReadOnly() : ''
+			if (!this.canEditName || !this.editorHasChildren) return ''
+			return this.editor.kind === 'categories' ? this.$texts.masterData.parentChildrenReadOnly() : this.$texts.masterData.partnerParentChildrenReadOnly()
 		},
 		detailDraft() { return (this.advancedDrafts || this.editor?.drafts)?.[this.editor?.detailScope] },
 		advancedScopes() { return this.scopes.filter(scope => this.editor?.drafts[scope.key]?.enabled && this.editor.drafts[scope.key].record) },
@@ -193,9 +194,25 @@ export default {
 			if (!this.selectedDetailScope?.editable) return this.$texts.masterData.detailsPermissionReadOnly()
 			return this.$texts.masterData.detailsEnableArea(this.selectedDetailScope.name)
 		},
-		editorHasChildren() { return this.editor?.kind === 'categories' && this.editor?.row && this.hasChildren('categories', this.editor.row) },
-		parentOptions() { return this.rows.categories.filter(row => row.type === this.editor?.type && !row.parentKey && row.key !== this.editor?.row?.key) },
-		parentChoices() { return [{ key: '', name: this.$texts.common.noParentMainCategory() }, ...this.parentOptions] },
+		editorHasChildren() {
+			const row = this.editor?.row
+			return !!row && (this.hasChildren(this.editor.kind, row) || this.deleteTargets.some(({ draft }) => this.flag(draft.record.has_children)))
+		},
+		parentOptions() {
+			const editor = this.editor
+			return editor ? this.rows[editor.kind].filter(row => row.type === editor.type && !row.parentKey && row.key !== editor.row?.key) : []
+		},
+		parentChoices() {
+			const name = this.editor?.kind === 'payment-partners' ? this.$texts.common.noParentPaymentPartner() : this.$texts.common.noParentMainCategory()
+			const choices = [{ key: '', name }, ...this.parentOptions]
+			const row = this.editor?.row
+			if (row?.parentKey && !choices.some(item => item.key === row.parentKey)) {
+				// The administrator may have hidden the parent from all available scopes.
+				const parentName = Object.values(row.records).find(record => record.parent_name)?.parent_name
+				choices.push({ key: row.parentKey, name: parentName || this.$texts.masterData.inactive() })
+			}
+			return choices
+		},
 		selectedParent() { return this.parentChoices.find(row => row.key === this.editor?.parentKey) || this.parentChoices[0] },
 		selectedDetailScope() { return this.scopes.find(scope => scope.key === this.editor?.detailScope) },
 		deleteTargets() { return this.editor?.row ? this.scopes.filter(scope => this.editor.drafts[scope.key]?.record).map(scope => ({ scope, draft: this.editor.drafts[scope.key] })) : [] },
@@ -203,7 +220,7 @@ export default {
 			if (!this.deleteTargets.length) return ''
 			if (!this.admin && this.isGlobalRow(this.editor.row)) return this.$texts.masterData.deleteGlobalBlocked()
 			if (this.deleteTargets.some(({ scope }) => !scope.editable)) return this.$texts.masterData.deletePermissionBlocked()
-			if (this.editorHasChildren || this.deleteTargets.some(({ draft }) => this.flag(draft.record.has_children))) return this.$texts.masterData.deleteChildrenBlocked()
+			if (this.editorHasChildren) return this.editor.kind === 'categories' ? this.$texts.masterData.deleteChildrenBlocked() : this.$texts.masterData.deletePartnerChildrenBlocked()
 			if (this.deleteTargets.some(({ draft }) => this.flag(draft.record.in_use))) return this.$texts.masterData.deleteUsedBlocked()
 			return ''
 		},
@@ -373,29 +390,34 @@ export default {
 		},
 		closeDeleteConfirmation() { if (!this.saving) this.confirmDelete = false },
 		buildOperations() {
-			const e = this.editor, operations = [], ensured = new Map()
+			const e = this.editor, operations = []
 			const push = (scope, values) => operations.push({ kind: e.kind, projectId: scope.projectId, ...values })
-			const ensureParent = (scope, key) => {
+			const ensureParent = (scope, key, enabled) => {
 				if (!key) return 0
-				const cacheKey = `${scope.key}:${key}`
-				if (ensured.has(cacheKey)) return ensured.get(cacheKey)
-				const row = this.rows.categories.find(item => item.key === key)
-				if (!row) throw new Error(this.$texts.masterData.parentMissing())
+				const row = this.rows[e.kind].find(item => item.key === key)
+				if (!row) throw new Error(e.kind === 'categories' ? this.$texts.masterData.parentMissing() : this.$texts.masterData.parentPartnerMissing())
 				let record = row.records[scope.key], id = record?.id
 				if (!record) {
 					id = `@parent${operations.length}`
 					push(scope, { action: 'create', reuse: true, ref: id, name: row.name, type: row.type, icon: row.icon })
 				}
-				if (!record || !this.active(record)) push(scope, { action: 'unhide', id })
-				ensured.set(cacheKey, id)
+				if (enabled && !this.active(record)) push(scope, { action: 'unhide', id })
+				if (!enabled && !record) push(scope, { action: 'hide', id })
 				return id
 			}
 			for (const scope of this.scopes.filter(scope => scope.editable)) {
 				const draft = e.drafts[scope.key], record = draft.record
 				if (!record && !draft.enabled) continue
 				let id = record?.id
+				const disabling = this.active(record) && !draft.enabled
+				if (disabling) push(scope, { action: 'hide', id })
 				const editable = this.admin || !this.flag(record?.is_global)
-				const parentId = e.kind === 'categories' && draft.enabled && editable ? ensureParent(scope, e.parentKey) : undefined
+				const storedParent = e.kind === 'categories' ? record?.parent_category_id : record?.parent_payment_partner_id
+				// Editing an existing row must preserve even a hidden or unavailable parent.
+				let parentId
+				if (editable && (!record || e.parentKey !== e.row.parentKey || (draft.enabled && !this.active(record)))) {
+					parentId = ensureParent(scope, e.parentKey, draft.enabled)
+				}
 				if (!record) {
 					id = `@entry${operations.length}`
 					push(scope, { action: 'create', ref: id, name: e.name.trim(), type: e.type, icon: e.icon })
@@ -406,18 +428,21 @@ export default {
 					let changed = !record || name !== record.name
 					if (e.kind === 'categories') {
 						if (!record || draft.code !== (record.code || '')) { payload.code = draft.code; changed = true }
-						if (parentId !== undefined && (!record || parentId !== Number(record.parent_category_id || 0))) { payload.parentCategoryId = parentId; changed = true }
 					} else {
 						const original = normalizePaymentPartnerDetails(createPaymentPartnerDetails(record))
 						payload.details = Object.fromEntries(Object.entries(normalizePaymentPartnerDetails(draft.details)).filter(([key, value]) => value !== original[key]))
 						changed ||= Object.keys(payload.details).length > 0
 					}
+					if (parentId !== undefined && (!record || parentId !== Number(storedParent || 0))) {
+						payload[e.kind === 'categories' ? 'parentCategoryId' : 'parentPaymentPartnerId'] = parentId
+						changed = true
+					}
 					if (changed) push(scope, payload)
 					if (e.kind === 'categories' && (!record || e.icon !== e.row.icon)) push(scope, { action: 'updateIcon', id, icon: e.icon })
 				}
-				if (!record || draft.enabled !== this.active(record)) push(scope, { action: draft.enabled ? 'unhide' : 'hide', id })
-				if (record && !draft.enabled && this.active(record) && e.kind === 'categories') {
-					for (const child of this.rows.categories.filter(row => row.parentKey === e.row.key)) {
+				if (draft.enabled && !this.active(record)) push(scope, { action: 'unhide', id })
+				if (disabling) {
+					for (const child of this.rows[e.kind].filter(row => row.parentKey === e.row.key)) {
 						const childRecord = child.records[scope.key]
 						if (this.active(childRecord)) push(scope, { action: 'hide', id: childRecord.id })
 					}
@@ -584,8 +609,7 @@ export default {
 .master-editor { display: grid; gap: calc(var(--default-grid-baseline, 4px) * 2); padding: calc(var(--default-grid-baseline, 4px) * 3) var(--cobudget-dialog-padding, 24px) var(--cobudget-dialog-padding, 24px); }
 .master-editor h2 { margin: 0 0 calc(var(--default-grid-baseline, 4px) * 2); padding-inline-end: var(--cobudget-mobile-touch-size, 44px); font-size: var(--cobudget-dialog-title-size, 20px); text-align: start; }
 .master-editor p, .master-editor h3 { margin: 0; }
-.master-identity { display: grid; gap: calc(var(--default-grid-baseline, 4px) * 3); align-items: end; min-width: 0; }
-.master-identity-category { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.master-identity { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: calc(var(--default-grid-baseline, 4px) * 3); align-items: end; min-width: 0; }
 .master-identity > *, .master-editor-section > * { min-width: 0; }
 .master-identity-field { min-width: 0; }
 /* Use external labels and the same native clickable height for the identity row.
@@ -616,7 +640,7 @@ export default {
 	.master-delete-label { display: none; }
 }
 @media (max-width: 768px) {
-	.master-identity-category, .master-scopes-multiple { grid-template-columns: minmax(0, 1fr); }
+	.master-identity, .master-scopes-multiple { grid-template-columns: minmax(0, 1fr); }
 	.master-parent-field { grid-column: 1 / -1; }
 	.master-table { --master-name-min-width: 180px; }
 	.master-category-table { --master-name-min-width: 220px; }

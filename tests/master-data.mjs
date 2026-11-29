@@ -51,6 +51,58 @@ assert.ok(operations.some(op => op.action === 'hide' && op.id === 2), 'Hiding pa
 assert.ok(!operations.some(op => op.action === 'destroy'), 'Disabling never deletes historical identities')
 console.log('Master-data grouping, separate drafts, hierarchy and permission checks passed')
 
+// Payment partners follow the same two-level matrix for personal, area and global settings.
+{
+ const state = { ...component.data(), ...vm, scopes: structuredClone(scopes) }
+ for (const [name, method] of Object.entries(component.methods)) state[name] = method.bind(state)
+ for (const [name, getter] of Object.entries(component.computed)) Object.defineProperty(state, name, { get: () => getter.call(state) })
+ state.$texts = { common: { noParentPaymentPartner: () => 'Top level' }, masterData: { deletePartnerChildrenBlocked: () => 'Has child partners' } }
+ const partner = (id, name, parent = null, type = 'expense') => ({ id, name, type, parent_payment_partner_id: parent })
+ state.scopes[0]['payment-partners'] = [partner(31, 'Netflix', 30), partner(30, 'Streaming'), partner(32, 'Sky', 30), partner(33, 'Streaming', null, 'income')]
+ state.scopes[1]['payment-partners'] = [partner(42, 'Netflix', 40), partner(40, 'STREAMING')]
+ const partners = () => state.rows['payment-partners']
+ const root = partners().find(row => row.records.personal?.id === 30)
+ const child = partners().find(row => row.records.personal?.id === 31)
+ assert.equal(child.records.house.id, 42, 'Matching group paths share the display row across scopes')
+ assert.equal(child.parentKey, root.key)
+ state.openEditor('payment-partners', 'expense', child)
+ assert.equal(state.selectedParent.key, root.key)
+ assert.deepEqual(state.parentOptions.map(row => row.key), [root.key], 'Only roots of this type can be selected')
+ state.editor.drafts.flat.enabled = true
+ const ops = state.buildOperations().filter(op => op.projectId === 6)
+ const [newRoot, newChild] = ops.filter(op => op.action === 'create')
+ assert.equal(newRoot.name, 'Streaming')
+ assert.equal(newChild.name, 'Netflix')
+ assert.equal(ops.find(op => op.action === 'update' && op.id === newChild.ref).parentPaymentPartnerId, newRoot.ref)
+ state.editor.drafts.flat.enabled = false
+ state.changeParent(state.parentChoices[0])
+ assert.deepEqual(state.buildOperations().filter(op => op.action === 'update').map(op => [op.id, op.parentPaymentPartnerId]), [[31, 0], [42, 0]])
+ // The parent is identity data across editable occurrences, even in an inactive scope.
+ state.editor.drafts.house.enabled = false
+ const houseOps = state.buildOperations().filter(op => op.projectId === 5)
+ assert.deepEqual(houseOps.map(op => op.action), ['hide', 'update'])
+ assert.equal(houseOps[1].parentPaymentPartnerId, 0)
+ state.openEditor('payment-partners', 'expense', root)
+ assert.equal(state.editorHasChildren, true)
+ assert.equal(state.deleteBlockedReason, 'Has child partners')
+ state.editor.drafts.personal.enabled = false
+ assert.deepEqual(state.buildOperations().filter(op => op.action === 'hide').map(op => op.id), [30, 31, 32])
+ // Admin works on one global scope and can assign a global parent on creation.
+ state.admin = true
+ state.scopes = [{ key: 'global', editable: true, 'payment-partners': [partner(70, 'Streaming')], categories: [] }]
+ state.openEditor('payment-partners', 'expense')
+ state.editor.name = 'Sky'
+ state.changeParent(state.parentOptions[0])
+ assert.equal(state.buildOperations().find(op => op.action === 'update').parentPaymentPartnerId, 70)
+ state.scopes[0]['payment-partners'][0].has_children = 1
+ state.openEditor('payment-partners', 'expense', state.rows['payment-partners'][0])
+ assert.equal(state.editorHasChildren, true, 'Global parent stays locked when the children exist only in a different scope')
+ const duplicates = groupMasterData([{ key: 'personal', 'payment-partners': [
+  partner(80, 'Streaming'), partner(81, 'Streaming'), partner(82, 'Netflix', 81),
+ ] }], 'payment-partners')
+ assert.equal(duplicates.find(row => row.name === 'Netflix').parentKey, duplicates.find(row => row.records.personal.id === 81).key)
+
+}
 // Archived areas must not contribute columns, editable drafts or scoped lookup requests.
 {
  const projects = [
@@ -176,7 +228,7 @@ console.log('Master-data explicit saving passed: draft isolation, close confirma
 // Deletion belongs to the complete displayed row, independently of detail selection.
 function deleteVm() {
  const state = editorVm()
- for (const key of ['deleteGlobalBlocked', 'deletePermissionBlocked', 'deleteChildrenBlocked', 'deleteUsedBlocked', 'deleteActiveBlocked', 'deleteUnsavedBlocked']) state.$texts.masterData[key] = () => key
+ for (const key of ['deleteGlobalBlocked', 'deletePermissionBlocked', 'deletePartnerChildrenBlocked', 'deleteUsedBlocked', 'deleteActiveBlocked', 'deleteUnsavedBlocked']) state.$texts.masterData[key] = () => key
  return state
 }
 let deletion = deleteVm()
@@ -191,7 +243,7 @@ assert.deepEqual(requests[0].operations, [10, 11].map(id => ({ kind: 'payment-pa
 assert.equal(deletion.editor, null)
 for (const [mutate, reason] of [
  [state => { state.editor.drafts.house.record.in_use = '1' }, 'deleteUsedBlocked'],
- [state => { state.editor.drafts.house.record.has_children = true }, 'deleteChildrenBlocked'],
+ [state => { state.editor.drafts.house.record.has_children = true }, 'deletePartnerChildrenBlocked'],
  [state => { state.editor.drafts.personal.record.is_global = 1 }, 'deleteGlobalBlocked'],
  [state => { state.scopes.find(scope => scope.key === 'house').editable = false }, 'deletePermissionBlocked'],
 ]) {

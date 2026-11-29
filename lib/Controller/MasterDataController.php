@@ -65,11 +65,12 @@ class MasterDataController extends Controller {
 				}
 				$controller = $kind === 'categories' ? $this->categories : $this->partners;
 				$action = $operation['action'] ?? '';
-				$resolve = static function (mixed $value) use (&$references): int {
+				$resolve = static function (mixed $value) use (&$references, $kind): int {
 					if (is_string($value) && str_starts_with($value, '@')) {
-						if (!isset($references[$value])) { throw new \InvalidArgumentException('Invalid reference.'); }
-						return $references[$value];
+						if (($references[$value]['kind'] ?? null) !== $kind) { throw new \InvalidArgumentException('Invalid reference.'); }
+						return $references[$value]['id'];
 					}
+					if (!is_int($value) && !(is_string($value) && ctype_digit($value))) { throw new \InvalidArgumentException('Invalid reference.'); }
 					return (int)$value;
 				};
 				$id = $resolve($operation['id'] ?? 0);
@@ -96,7 +97,8 @@ class MasterDataController extends Controller {
 						$response = $kind === 'categories'
 							? $controller->$method($id, $name, $operation['code'] ?? null,
 								isset($operation['parentCategoryId']) ? $resolve($operation['parentCategoryId']) : null)
-							: $controller->$method($id, $name, $operation['details'] ?? []);
+							: $controller->$method($id, $name, $operation['details'] ?? [],
+								isset($operation['parentPaymentPartnerId']) ? $resolve($operation['parentPaymentPartnerId']) : null);
 						break;
 					case 'updateIcon':
 						if ($kind !== 'categories') { throw new \InvalidArgumentException('Invalid change.'); }
@@ -118,7 +120,7 @@ class MasterDataController extends Controller {
 				if ($action === 'create') {
 					$reference = (string)($operation['ref'] ?? '');
 					if ($reference === '' || isset($references[$reference])) { throw new \InvalidArgumentException('Invalid reference.'); }
-					$references[$reference] = (int)$response->getData()['id'];
+					$references[$reference] = ['kind' => $kind, 'id' => (int)$response->getData()['id']];
 				}
 			}
 			$this->db->commit();

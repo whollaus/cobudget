@@ -32,6 +32,7 @@ const RemindersView = () => import(/* webpackChunkName: "cobudget-view-reminders
 const BulkImportView = () => import(/* webpackChunkName: "cobudget-view-bulk-import" */ './views/BulkImportView.vue')
 
 const routes = [
+	{ path: '/subscriptions', redirect: { name: 'payments', query: { filter: 'subscription' } } },
 	{ path: '/reminders', name: 'reminders', component: RemindersView },
 	{ path: '/', name: 'personal', component: TransactionsView },
 	{ path: '/payments', name: 'payments', component: TransactionsView },

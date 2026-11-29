@@ -33,8 +33,9 @@ See [payments and shares in CoBudget](docs/concept.md) for an example.
   Empty areas and budget lists explain how to create the first record.
 - Payments, area payments and Reports share responsive filter toolbars. Shortcuts
   appear when space permits; the full menu retains applicable filters on small screens.
-- Combine search, areas, hierarchical categories, payment partners, labels, tags,
+- Combine search, areas, hierarchical categories and payment partners, labels, tags,
   receipt status and inclusive amount bounds where supported by the view.
+  Search inside a category or payment partner filter to see matching children grouped under their parent.
   Multiple values in one filter are alternatives; different filters apply together.
 - Select several years and any combination of months, with month choices in two
   columns. Each selected month applies to every selected year. Custom inclusive
@@ -65,6 +66,8 @@ See [payments and shares in CoBudget](docs/concept.md) for an example.
 - Mobile rows place sharing icons before amounts and omit the three-dot menu.
   Tap a row to open the editor; history is in the editor or a direct action on
   read-only rows. Desktop retains the action menu.
+- Mark expenses with the **Subscription** label and filter for it in Payments.
+- Selected payment labels rank the first five category and payment partner suggestions using the past 13 months of your personal payment history in the workspace. This includes annual payments entered a few days later than last year. More labels used together on a payment rank first, followed by frequency and name. A recurring series counts once per choice for label matching. Suggestions without a label match and suggestions shown when no label is selected use the past six months. Changing labels only reorders the suggestions. Frequent choices appear under their parent. The complete category and payment partner lists show the same parents with all their children. Search groups matching children under their parent.
 - Category suggestions use repeated payment-partner habits without overwriting a
   manual choice. Copying a payment retains its area and starts with today's date.
 - Payment totals use displayed local calendar dates. Summary links preserve
@@ -221,8 +224,7 @@ See [Operating CoBudget](docs/operations.md) for cron diagnostics and Talk setup
 ## Categories and payment partners
 
 - Manage income and expense categories and partners in availability tables across
-  Without area and named areas. Categories support a main category and one subcategory
-  level, symbols and optional numbers.
+  Without area and named areas. Both can have one level of children and optional numbers. Categories can also have symbols.
 - Personal, area-specific and administrator-managed global records retain their
   permissions. Identity and availability changes use explicit Save/Cancel and
   save multi-area changes atomically; hidden historical records remain intact.
@@ -232,7 +234,7 @@ See [Operating CoBudget](docs/operations.md) for cron diagnostics and Talk setup
 - Advanced settings separately edit area-specific category numbers or partner
   contact, address, bank and note details. Unsaved markers identify changed areas;
   the independent Save covers all marked scopes and preserves failed drafts.
-- Payment selectors show authorized, available choices with category hierarchy
+- Payment selectors show authorized, available choices with both hierarchies
   and income/expense groups. Private partner details are not exposed in payment lists.
 
 ## Workspaces

@@ -1,5 +1,5 @@
 const normalizedParentId = category => {
-	const value = Number(category?.parent_category_id || 0)
+	const value = Number(category?.parent_category_id ?? category?.parent_payment_partner_id ?? 0)
 	return Number.isInteger(value) && value > 0 ? value : null
 }
 

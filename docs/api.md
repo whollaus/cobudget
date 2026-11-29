@@ -70,7 +70,7 @@ also requires Create. An existing payment stays in its current area.
 | --- | --- |
 | `GET /me` | Account and bound workspace, plus available areas and key grants. Currency and feature settings require Settings Read. |
 | `GET /areas` | Active areas accessible to the key. |
-| `GET /categories`, `GET /payment-partners` | Lookup values for personal payments or an allowed area. Pass its numeric ID as `project_id`. Omit it or use `0` for personal lookups. |
+| `GET /categories`, `GET /payment-partners` | Lookup values for personal payments or an allowed area. Child records identify their parent via `parent_category_id` or `parent_payment_partner_id`. Pass its numeric ID as `project_id`. Omit it or use `0` for personal lookups. |
 | `GET /entries` | List payments visible to the key. Supports area, payment type, date, category, partner, text, sorting and pagination filters. |
 | `GET /entries/{id}` | Read one payment. Requires Read for its target. |
 | `POST /entries` | Create a payment. Requires Create for its target. Returns HTTP 201 on success. |

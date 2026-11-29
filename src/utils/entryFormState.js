@@ -21,6 +21,7 @@ export const snapshotEntryForm = (entry = {}) => JSON.stringify({
 	description: normalizedText(entry.description),
 	categoryId: normalizedId(entry.categoryId),
 	categoryName: normalizedText(entry.categoryName),
+	paymentPartnerId: normalizedId(entry.paymentPartnerId),
 	paymentPartnerName: normalizedText(entry.paymentPartnerName),
 	projectId: normalizedId(entry.projectId),
 	userId: normalizedText(entry.userId),

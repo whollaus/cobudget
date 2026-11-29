@@ -151,7 +151,7 @@
 												@click="copyLookupName(partner.name)"
 												@keydown.enter.prevent="copyLookupName(partner.name)"
 												@keydown.space.prevent="copyLookupName(partner.name)">
-												<span>{{ partner.name }}</span>
+												<span>{{ categoryPathLabel(partner) }}</span>
 											</span>
 										</div>
 										<p v-else class="cobudget-form-hint bulk-import-catalog-empty">{{ $texts.bulkImport.noAvailableLookups() }}</p>
@@ -170,7 +170,7 @@
 												@click="copyLookupName(partner.name)"
 												@keydown.enter.prevent="copyLookupName(partner.name)"
 												@keydown.space.prevent="copyLookupName(partner.name)">
-												<span>{{ partner.name }}</span>
+												<span>{{ categoryPathLabel(partner) }}</span>
 											</span>
 										</div>
 										<p v-else class="cobudget-form-hint bulk-import-catalog-empty">{{ $texts.bulkImport.noAvailableLookups() }}</p>
@@ -232,14 +232,10 @@ export default {
 			return sortCategoriesHierarchically(this.categories.filter(cat => cat && cat.type === 'income'))
 		},
 		expensePartners() {
-			return [...this.paymentPartners]
-				.filter(partner => partner && partner.type === 'expense')
-				.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }))
+			return sortCategoriesHierarchically(this.paymentPartners.filter(partner => partner && partner.type === 'expense'))
 		},
 		incomePartners() {
-			return [...this.paymentPartners]
-				.filter(partner => partner && partner.type === 'income')
-				.sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }))
+			return sortCategoriesHierarchically(this.paymentPartners.filter(partner => partner && partner.type === 'income'))
 		},
 		exampleJsonText() {
 			const expense = {
@@ -290,6 +286,7 @@ export default {
 		},
 	},
 	methods: {
+		categoryPathLabel,
 		categoryChipTitle(cat) {
 			const name = String(cat?.name || '')
 			const path = categoryPathLabel(cat)

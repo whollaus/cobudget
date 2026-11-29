@@ -112,10 +112,7 @@ class AnnualOverviewService {
 			$interval = 'month';
 		}
 		$multiplier = max(1, $multiplier);
-		if ($end !== null) {
-			$endDate = (new \DateTimeImmutable('@' . $end))->setTimezone(new \DateTimeZone(date_default_timezone_get()));
-			if ($endDate->format('H:i:s') === '00:00:00') $end = $endDate->setTime(23, 59, 59)->getTimestamp();
-		}
+		$end = $this->recurrenceEndInstant($end);
 		$run = $this->recurrenceInstant($next);
 		if ($end !== null && $run > $end) {
 			return [];
@@ -136,6 +133,12 @@ class AnnualOverviewService {
 		}
 
 		return $dates;
+	}
+
+	private function recurrenceEndInstant(?int $end): ?int {
+		if ($end === null) return null;
+		$date = (new \DateTimeImmutable('@' . $end))->setTimezone(new \DateTimeZone(date_default_timezone_get()));
+		return $date->format('H:i:s') === '00:00:00' ? $date->setTime(23, 59, 59)->getTimestamp() : $end;
 	}
 
 	private function recurrenceInstant(int $timestamp): int {
@@ -281,7 +284,7 @@ class AnnualOverviewService {
 			if ($grouping === 'labelsAndTags' && $id === '') {
 				continue;
 			}
-			$parentId = $grouping === 'categories' ? (int)($entry['parent_id'] ?? 0) : 0;
+			$parentId = (int)($entry['parent_id'] ?? 0);
 			$rootId = $parentId ?: $id;
 			$lookup = in_array($grouping, ['categories', 'paymentPartners'], true);
 			$key = $lookup ? ReportLookupService::key($grouping, (int)$id, (string)($entry['group_name'] ?? ''), $parentId ? (string)($entry['parent_name'] ?? '') : '') : (string)$id;
@@ -319,7 +322,7 @@ class AnnualOverviewService {
 				foreach ($row['children'] as &$child) $child['areas'] = array_values($child['areas']);
 				unset($child);
 				$hasChildren = count($row['children']) > 1 || !isset($row['children'][$row['reportKey']]);
-				$row['children'] = $grouping === 'categories' && $hasChildren ? array_values($row['children']) : [];
+				$row['children'] = $grouping !== 'labelsAndTags' && $hasChildren ? array_values($row['children']) : [];
 				foreach ($row['areas'] as &$area) $area['includesSubcategories'] = $row['children'] !== [];
 				unset($area);
 			}

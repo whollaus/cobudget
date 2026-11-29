@@ -49,7 +49,7 @@
 
 			<!-- 3. Kategorie Dropdown -->
 			<div v-if="!excludedSections.includes('categoryId')" class="filter-group" v-show="!activeSubmenu || activeSubmenu === 'categoryId'">
-				<PaymentFilterSelect :show-back="!section" :fixed-label="groupLookupFilters" class="table-filter-select" multiple :model-value="categoryFilterSelection" :group-kinds="lookupFilterKinds"
+				<PaymentFilterSelect :show-back="!section" :fixed-label="groupLookupFilters" class="table-filter-select" multiple searchable :model-value="categoryFilterSelection" :group-kinds="lookupFilterKinds"
 					:group-labels="{ income: $texts.filters.allIncomeCategories(), expense: $texts.filters.allExpenseCategories() }" :group-disclosure-label="$texts.filters.chooseCategories()" :active="activeSections.categoryId" :open="activeSubmenu === 'categoryId'" @update:open="activeSubmenu = $event ? 'categoryId' : null" :options="categoryIdChoices"
 					:trigger-icon="groupLookupFilters ? filterIcons.categories : null" :label="$texts.analytics.categories()"
 					@update:model-value="setLookupSelection('categoryId', $event)" />
@@ -57,7 +57,7 @@
 
 			<!-- 3. Von / An Dropdown -->
 			<div class="filter-group" v-show="!activeSubmenu || activeSubmenu === 'paymentPartnerId'" v-if="!excludedSections.includes('paymentPartnerId') && (section === 'paymentPartnerId' || paymentPartners.length > 0 || partnerFilterSelection.length > 0 || groupLookupFilters)">
-				<PaymentFilterSelect :show-back="!section" :fixed-label="groupLookupFilters" class="table-filter-select" multiple :model-value="partnerFilterSelection" :group-kinds="lookupFilterKinds"
+				<PaymentFilterSelect :show-back="!section" :fixed-label="groupLookupFilters" class="table-filter-select" multiple searchable :model-value="partnerFilterSelection" :group-kinds="lookupFilterKinds"
 					:group-labels="{ income: $texts.filters.allIncomePartners(), expense: $texts.filters.allExpensePartners() }" :group-disclosure-label="$texts.filters.choosePaymentPartners()" :active="activeSections.paymentPartnerId" :open="activeSubmenu === 'paymentPartnerId'" @update:open="activeSubmenu = $event ? 'paymentPartnerId' : null" :options="paymentPartnerIdChoices"
 					:trigger-icon="groupLookupFilters ? filterIcons.partners : null" :label="$texts.analytics.paymentPartners()"
 					@update:model-value="setLookupSelection('paymentPartnerId', $event)" />
@@ -314,32 +314,11 @@ export default {
 		},
 		selectedProjects() { return this.selectedIds('projectId', 'narrowProjects') },
 		categoryIdChoices() {
-			const options = [
-				{ value: null, label: this.$texts.filters.allCategories() },
-				{ value: 0, label: this.$texts.annual.noCategory() },
-			]
-			const types = ['income', 'expense', '']
-			for (const type of types) {
-				const categories = this.filteredCategories.filter(category => (['income', 'expense'].includes(category.type) ? category.type : '') === type)
-				const byId = new Map(categories.map(category => [Number(category.id), category]))
-				const typeLabel = type === 'income' ? this.$texts.annual.income() : type === 'expense' ? this.$texts.annual.expenses() : ''
-				options.push(...sortCategoriesHierarchically(categories).map((category, index) => {
-					const parentId = categoryParentId(category)
-					const parent = byId.get(parentId)
-					const path = categoryPathLabel({ ...category, parent_name: parent?.name || category.parent_name })
-					return { value: Number(category.id), label: category.name, categoryIcon: category.icon || 'Shape',
-						child: Boolean(parent), context: parentId && !parent ? category.parent_name : '',
-						type, typeLabel, heading: index === 0 ? typeLabel : '',
-						accessibleLabel: typeLabel ? `${path} · ${typeLabel}` : path }
-				}))
-			}
-			return this.withSelectedIds(options, this.selectedCategories)
+			return this.withSelectedIds(this.hierarchicalChoices(this.filteredCategories, true), this.selectedCategories)
 		},
-		paymentPartnerIdChoices() { return this.withSelectedIds([
-			{ value: null, label: this.$texts.filters.allPaymentPartners() },
-			{ value: 0, label: this.$texts.annual.noPartner() },
-			...this.filteredPaymentPartners.map(p => ({ value: Number(p.id), label: p.name, type: p.type }))
-		], this.selectedPartners) },
+		paymentPartnerIdChoices() {
+			return this.withSelectedIds(this.hierarchicalChoices(this.filteredPaymentPartners, false), this.selectedPartners)
+		},
 		projectIdChoices() { return this.withSelectedIds([
 			{ value: null, label: this.$texts.filters.allAreas() },
 			{ value: 0, label: this.$texts.annual.withoutArea(), icon: 'without-area' },
@@ -439,6 +418,29 @@ export default {
 	},
 	beforeUnmount() { clearTimeout(this.debounceTimer) },
 	methods: {
+		hierarchicalChoices(items, isCategory) {
+			const options = [
+				{ value: null, label: isCategory ? this.$texts.filters.allCategories() : this.$texts.filters.allPaymentPartners() },
+				{ value: 0, label: isCategory ? this.$texts.annual.noCategory() : this.$texts.annual.noPartner() },
+			]
+			const types = ['income', 'expense', '']
+			for (const type of types) {
+				const categories = items.filter(category => (['income', 'expense'].includes(category.type) ? category.type : '') === type)
+				const byId = new Map(categories.map(category => [Number(category.id), category]))
+				const typeLabel = type === 'income' ? this.$texts.annual.income() : type === 'expense' ? this.$texts.annual.expenses() : ''
+				options.push(...sortCategoriesHierarchically(categories).map((category, index) => {
+					const parentId = categoryParentId(category)
+					const parent = byId.get(parentId)
+					const path = categoryPathLabel({ ...category, parent_name: parent?.name || category.parent_name })
+					return { value: Number(category.id), label: category.name, categoryIcon: isCategory ? category.icon || 'Shape' : undefined,
+						parentId, lookupNumber: isCategory ? category.code : category.number,
+						child: Boolean(parent), context: parentId && !parent ? category.parent_name : '',
+						type, typeLabel, heading: index === 0 ? typeLabel : '',
+						accessibleLabel: typeLabel ? `${path} · ${typeLabel}` : path }
+				}))
+			}
+			return options
+		},
 		selectedIds(key, multiKey) {
 			return [...new Set([this.localFilters[key], ...(this.localFilters[multiKey] || '').split(',')]
 				.filter(value => value !== null && value !== undefined && value !== '')

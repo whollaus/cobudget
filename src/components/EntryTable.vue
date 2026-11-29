@@ -926,8 +926,6 @@ export default {
 	background: var(--cobudget-surface);
 }
 
-.data-table th[aria-sort] { color: var(--cobudget-text); }
-
 th.col-date {
 	width: 114px;
 	white-space: normal;
@@ -951,11 +949,6 @@ th.col-category {
 	width: auto;
 }
 
-th.col-amount {
-	width: 145px;
-	padding-inline-end: var(--payment-amount-inset);
-	text-align: right;
-}
 
 th.col-paymentPartner {
 	width: auto;
@@ -1142,85 +1135,6 @@ th.col-paymentPartner {
 .clickable-row:focus-visible {
 	outline: 2px solid var(--color-main-text);
 	outline-offset: -2px;
-}
-
-.sortable {
-	cursor: pointer;
-	user-select: none;
-}
-
-.sortable,
-.sortable *,
-.sortable .column-heading,
-.sortable .column-heading-label,
-.sortable .sort-icon {
-	cursor: pointer;
-}
-
-.sortable:focus-visible {
-	outline: none;
-}
-
-.sortable .column-heading {
-	display: flex;
-	align-items: center;
-	gap: var(--default-grid-baseline, 4px);
-	box-sizing: border-box;
-	width: calc(100% + 16px);
-	min-height: var(--cobudget-control-height-compact, 34px);
-	margin-inline: -8px;
-	padding: 4px 8px;
-	border-radius: var(--border-radius-element, 8px);
-	font-weight: normal;
-	user-select: none;
-	transition: background-color var(--cobudget-hover-duration, 100ms) ease, color var(--cobudget-hover-duration, 100ms) ease;
-}
-
-th.col-amount.sortable .column-heading {
-	width: calc(100% + 14px);
-	margin-inline-start: -8px;
-	margin-inline-end: -6px;
-	justify-content: flex-end;
-}
-
-.sortable:hover .column-heading,
-.sortable:focus-visible .column-heading {
-	background-color: var(--color-background-hover);
-	background-color: color-mix(in srgb, var(--color-primary-element) 8%, transparent);
-	color: var(--color-text-maxcontrast, var(--cobudget-text-muted));
-	font-weight: normal;
-}
-
-.sortable:focus-visible .column-heading {
-	outline: 2px solid var(--color-primary-element);
-	outline-offset: -2px;
-}
-
-.sortable:active .column-heading {
-	background-color: color-mix(in srgb, var(--color-primary-element) 14%, transparent);
-}
-
-.column-heading {
-	display: inline-flex;
-	align-items: center;
-	gap: var(--default-grid-baseline, 4px);
-	max-width: 100%;
-	vertical-align: middle;
-}
-.column-heading-label {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-	cursor: pointer;
-	user-select: none;
-}
-.sort-icon {
-	display: inline-flex;
-	align-items: center;
-	flex-shrink: 0;
-	color: inherit;
-	cursor: pointer;
 }
 
 .date-cell {
@@ -1515,6 +1429,6 @@ th.col-amount.sortable .column-heading {
 		width: auto !important;
 	}
 }
-.sortable .column-heading { transition: background-color var(--cobudget-hover-duration) linear, color var(--cobudget-hover-duration) linear; }
-.entry-row:is(.is-selected, :focus-within), .sortable:focus-within .column-heading { transition: none; }
+.entry-row:is(.is-selected, :focus-within) { transition: none; }
 </style>
+<style scoped src="../styles/paymentTableHeaders.css"></style>

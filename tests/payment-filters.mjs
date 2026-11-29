@@ -26,7 +26,7 @@ const bindings = { filterChipIcon, ClipboardCheckIcon: shell('i'), CalendarOutli
  ArrowLeftIcon:shell('i'), ChevronRightIcon:shell('i'), CheckIcon:shell('i'), CategoryIcon:shell('i'), AreaIcon:shell('i'), ChevronDownIcon:shell('i'), MagnifyIcon:shell('i'), FilterVariantIcon:shell('i'), NavigationIcon:shell('i'), AnchoredPopover:shell('section'),
  TableFilters:{props:['section'],setup:props=>()=>Vue.h('div',{'data-filter-section':props.section || 'all'})},
  NcFormBoxSwitch:shell('label'), NcInputField:shell('input'), NcCheckboxRadioSwitch:shell('label'), NcRadioGroup:shell('div'), NcRadioGroupButton:shell('button'), PaymentFilterSelect:shell('section'),
- categoryParentId:() => null, categoryPathLabel:category=>category.name, sortCategoriesHierarchically:rows=>rows, sortAreasByName:rows=>rows, getAppLocale:()=> 'en-US',
+ ...await import(moduleUrl('src/utils/categoryHierarchy.js')), sortAreasByName:rows=>rows, getAppLocale:()=> 'en-US',
 }
 function component(file) {
  const {descriptor}=parse(source(file))
@@ -141,6 +141,21 @@ Object.assign(filterState,table.data.call(filterState))
 for(const [name,method]of Object.entries(table.methods))filterState[name]=method.bind(filterState)
 for(const [name,getter]of Object.entries(table.computed))Object.defineProperty(filterState,name,{get:()=>getter.call(filterState)})
 assert.equal(filterState.activeSubmenu,'tags')
+for (const [isCategory, parentKey, numberKey] of [[true, 'parent_category_id', 'code'], [false, 'parent_payment_partner_id', 'number']]) {
+ const rows = [
+  { id: 1, name: 'Media' }, { id: 2, name: 'Sports TV', [parentKey]: 1, [numberKey]: 'N-02' },
+  { id: 3, name: 'News TV', [parentKey]: 1 }, { id: 4, name: 'Music', [parentKey]: 1 },
+  { id: 5, name: 'Media' }, { id: 6, name: 'Sports TV', [parentKey]: 5 },
+ ].map(row => ({ ...row, type: 'expense' }))
+ const menu = { ...categoryMenu, groupLabels: {}, searchable: true, options: filterState.hierarchicalChoices(rows, isCategory), expandedKinds: [] }
+ menu.lookupMatches = categoryChoices.methods.lookupMatches.bind(menu)
+ const search = query => categoryChoices.computed.displayOptions.call({ ...menu, query }).map(row => row.value)
+ assert.deepEqual(search('  TV  '), [1, 3, 2, 5, 6], 'Matching siblings share one parent and namesakes stay separate')
+ assert.deepEqual(search('n-02'), [1, 2])
+ assert.deepEqual(search('media'), [1, 4, 3, 2, 5, 6])
+ assert.deepEqual(search('unknown'), [])
+}
+
 for(const key of ['important','review','taxRelevant'])assert.equal(filterState.tagsChoices.find(option=>option.value===key).count,filterState.labelCounts[key])
 assert.equal(filterState.tagsChoices.find(option=>option.value==='fixedCost').count,undefined)
 filterState.setHashtags([9,10])

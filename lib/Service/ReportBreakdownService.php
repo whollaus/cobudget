@@ -26,7 +26,7 @@ class ReportBreakdownService {
 			$totals[$kind]['count']++;
 			$choices = [
 				'categories' => [['icon' => (string)($payment['category_icon'] ?? 'Shape'), 'id' => (int)($payment['category_id'] ?? 0), 'name' => (string)($payment['category_name'] ?? ''), 'parentName' => (string)($payment['parent_name'] ?? '')]],
-				'paymentPartners' => [['id' => (int)($payment['partner_id'] ?? 0), 'name' => (string)($payment['partner_name'] ?? '')]],
+				'paymentPartners' => [['id' => (int)($payment['partner_id'] ?? 0), 'name' => (string)($payment['partner_name'] ?? ''), 'parentName' => (string)($payment['partner_parent_name'] ?? '')]],
 				'projects' => [['id' => (int)($payment['project_id'] ?? 0), 'name' => (string)($payment['project_name'] ?? '')]],
 				'labels' => $paymentLabels ?: [['id' => '', 'name' => '']],
 				'hashtags' => $payment['hashtags'] ?: [['id' => 0, 'name' => '']],

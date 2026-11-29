@@ -822,6 +822,38 @@ try {
 		$check($futureForecast['planned']['expenseCents'] === 404, 'Forecast matches the same grouped area subject');
 	}
 
+	$partnerWorkspace = $insert('workspaces', ['name' => 'Partner hierarchy fixture', 'user_id' => $uid]);
+	$createPartner = static fn(string $name, ?int $parentId = null): int => $insert('payment_partners', [
+		'name' => $name, 'user_id' => $uid, 'workspace_id' => $partnerWorkspace, 'parent_payment_partner_id' => $parentId,
+	]);
+	$streaming = $createPartner('Streaming');
+	$netflix = $createPartner('Netflix', $streaming);
+	$sky = $createPartner('Sky', $streaming);
+	$sports = $createPartner('Sport');
+	$sportsSky = $createPartner('Sky', $sports);
+	foreach ([[$streaming, 100], [$netflix, 200], [$sky, 300], [$sportsSky, 400]] as [$id, $cents]) {
+		$entry($cents, ['workspace_id' => $partnerWorkspace, 'payment_partner_id' => $id]);
+	}
+	$partnerReport = $data($fresh($partnerWorkspace)->annualOverview(2020, 'paymentPartners'));
+	$partnerGroups = array_column($partnerReport['groups']['expense'], null, 'id');
+	$check($partnerReport['totals']['expense']['total'] === 1000 && $partnerGroups[$streaming]['total'] === 600 && $partnerGroups[$sports]['total'] === 400, 'Parent totals include each direct and child payment once');
+	$childRows = array_column($partnerGroups[$streaming]['children'], null, 'id');
+	$check(count($childRows) === 3 && $childRows[$streaming]['direct'] && $childRows[$netflix]['total'] === 200, 'The streaming group expands to the direct payment and both named children');
+	foreach ([[$partnerGroups[$streaming]['reportKey'], false, 600], [(string)$streaming, false, 600], [$childRows[$streaming]['reportKey'], true, 100], [$childRows[$sky]['reportKey'], false, 300]] as [$id, $direct, $expected]) {
+		$filter = json_encode([['dimension' => 'paymentPartners', 'id' => $id, 'direct' => $direct]]);
+		$list = $data($fresh($partnerWorkspace)->index(reportFilters: $filter));
+		$check($listCents($list) === $expected, 'Payment list preserves parent/direct and same-name child identities');
+		$detail = $data($fresh($partnerWorkspace)->reportBreakdown('2020-01-01', '2020-12-31', 'paymentPartners', detailId: $id, detailDirect: $direct));
+		$check($detail['totals']['expense']['amountCents'] === $expected, 'Breakdown matches partner hierarchy row');
+	}
+
+	$entry(199, ['workspace_id' => $partnerWorkspace, 'payment_partner_id' => $netflix, 'recurrence_interval' => 'year', 'recurrence_multiplier' => 1, 'recurrence_next_date' => $futureDate, 'recurrence_end_date' => $futureDate + 86400]);
+	$groupKey = $partnerGroups[$streaming]['reportKey'];
+	$forecast = $data($fresh($partnerWorkspace)->reportForecast($futureYear . '-01-01', $futureYear . '-12-31', 'paymentPartners', detailType: 'expense', detailId: $groupKey));
+	$check($forecast['planned']['expenseCents'] === 199, 'A planned annual child payment belongs to its main partner forecast');
+	$futureGroups = $data($fresh($partnerWorkspace)->annualOverview($futureYear, 'paymentPartners', includeFuturePayments: true))['groups']['expense'];
+	$check($futureGroups[0]['reportKey'] === $groupKey && $futureGroups[0]['children'][0]['id'] === $netflix && $futureGroups[0]['total'] === 199, 'Annual planning retains the payment partner path');
+
 	$attachmentEntry = $entry(101, ['is_important' => 1]);
 	foreach (['one.pdf', 'two.pdf'] as $file) {
 		$insert('entry_attachments', ['entry_id' => $attachmentEntry, 'workspace_id' => $workspace, 'owner_user_id' => $uid, 'file_path' => '/Audit/' . $file, 'file_name' => $file]);

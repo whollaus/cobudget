@@ -122,6 +122,109 @@ class PaymentPartnerController extends Controller {
 		return null;
 	}
 
+	/** Lock both ends in a consistent order before validating or removing a hierarchy edge. */
+	private function writePaymentPartner(IQueryBuilder $write, int $id, ?int $parentId, bool $deleting = false): ?DataResponse {
+		if (!$deleting && $parentId === null) {
+			$write->executeStatement();
+			return null;
+		}
+
+		$ownTransaction = !$this->db->inTransaction();
+		if ($ownTransaction) {
+			$this->db->beginTransaction();
+		}
+		try {
+			$ids = [$id];
+			if ($parentId > 0) {
+				$ids[] = $parentId;
+			}
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('id', 'type', 'workspace_id', 'project_id', 'user_id', 'is_global', 'is_hidden', 'parent_payment_partner_id')
+				->from('cobudget_payment_partners')
+				->where($qb->expr()->in('id', $qb->createNamedParameter($ids, IQueryBuilder::PARAM_INT_ARRAY)))
+				->orderBy('id', 'ASC');
+			if ($this->db->getDatabaseProvider() !== 'sqlite') {
+				$qb->forUpdate();
+			}
+			$result = $qb->executeQuery();
+			$rows = array_column($result->fetchAll(), null, 'id');
+			$result->closeCursor();
+			if (!isset($rows[$id])) {
+				$error = $this->errorResponse('Payment partner not found', Http::STATUS_NOT_FOUND);
+			} else {
+				$error = $this->validateHierarchyChange($rows[$id], $parentId, $rows[$parentId] ?? null, $deleting);
+			}
+			if ($error === null) {
+				if (!$deleting) {
+					$write->set('parent_payment_partner_id', $write->createNamedParameter($parentId ?: null, $parentId ? \PDO::PARAM_INT : \PDO::PARAM_NULL));
+				}
+				$write->executeStatement();
+				if ($deleting) {
+					$this->removeProjectHiddenPaymentPartnerReference($id);
+				}
+			}
+			if ($ownTransaction) {
+				$this->db->commit();
+			}
+			return $error;
+		} catch (\Throwable $error) {
+			if ($ownTransaction) {
+				$this->db->rollBack();
+			}
+			throw $error;
+		}
+	}
+
+	private function validateHierarchyChange(array $partner, ?int $parentId, ?array $parent, bool $deleting): ?DataResponse {
+		if (!$deleting && $parentId === 0) {
+			return null;
+		}
+		$id = (int)$partner['id'];
+		if ($id === $parentId) {
+			return $this->errorResponse('A payment partner cannot be its own parent.', Http::STATUS_BAD_REQUEST);
+		}
+
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('id')->from('cobudget_payment_partners')
+			->where($qb->expr()->eq('parent_payment_partner_id', $qb->createNamedParameter($id, \PDO::PARAM_INT)))
+			->setMaxResults(1);
+		if ($this->db->getDatabaseProvider() !== 'sqlite') {
+			$qb->forUpdate();
+		}
+		$result = $qb->executeQuery();
+		$hasChildren = $result->fetchOne() !== false;
+		$result->closeCursor();
+		if ($hasChildren) {
+			return $this->errorResponse($deleting ? 'Payment partner has children and cannot be deleted.' : 'A payment partner with children cannot become a child.', Http::STATUS_CONFLICT);
+		}
+		if ($deleting) {
+			return null;
+		}
+
+		$projectId = $partner['project_id'] === null ? null : (int)$partner['project_id'];
+		$isGlobal = in_array($partner['is_global'], [true, 1, '1', 't', 'true'], true);
+		$globalParent = $parent !== null && in_array($parent['is_global'], [true, 1, '1', 't', 'true'], true);
+		$sameScope = $parent !== null && !$isGlobal && $parent['workspace_id'] === $partner['workspace_id']
+			&& $parent['project_id'] === $partner['project_id']
+			&& ($projectId !== null || $parent['user_id'] === $partner['user_id']);
+		if (!$globalParent && !$sameScope) {
+			return $this->errorResponse('Parent payment partner not found or not available in this context.', Http::STATUS_BAD_REQUEST);
+		}
+		if (!$isGlobal && $parentId !== (int)$partner['parent_payment_partner_id']) {
+			$hidden = $this->hiddenIdsForScope($projectId);
+			// The settings matrix can organize inactive local rows together. Globally
+			// hidden parents can only keep existing links in non-admin scopes.
+			if (in_array($parent['is_hidden'], [true, 1, '1', 't', 'true'], true)
+				|| (in_array($parentId, $hidden, true) && !in_array($id, $hidden, true))) {
+				return $this->errorResponse('Parent payment partner not found or not available in this context.', Http::STATUS_BAD_REQUEST);
+			}
+		}
+		if ($parent['parent_payment_partner_id'] !== null || $parent['type'] !== $partner['type']) {
+			return $this->errorResponse('Only a top-level payment partner of the same type can be selected as parent.', Http::STATUS_BAD_REQUEST);
+		}
+		return null;
+	}
+
 	private function paymentPartnerResponse(array $paymentPartner, array $details): array {
 		foreach ($details as $column => $value) {
 			$paymentPartner[$column] = $value;
@@ -186,7 +289,7 @@ class PaymentPartnerController extends Controller {
 	}
 
 	#[NoAdminRequired]
-	public function index(?int $projectId = null): DataResponse {
+	public function index(?int $projectId = null, bool $includeLabelUsage = false): DataResponse {
 		try {
 			if ($error = $this->authErrorResponse()) {
 				return $error;
@@ -232,7 +335,8 @@ class PaymentPartnerController extends Controller {
 				return !in_array((int)$paymentPartner['id'], $hiddenIds);
 			});
 
-			return new DataResponse($this->addRecentUsageCounts(array_values($filtered), 'payment_partner_id', $workspaceId));
+			$paymentPartners = $this->addRecentUsageCounts(array_values($filtered), 'payment_partner_id', $this->getWorkspaceId(), $includeLabelUsage);
+			return new DataResponse($this->attachPaymentPartnerHierarchy($paymentPartners));
 		} catch (\Exception $e) {
 			return $this->loggedErrorResponse($e);
 		}
@@ -284,7 +388,8 @@ class PaymentPartnerController extends Controller {
 				$paymentPartner['is_hidden'] = in_array((int)$paymentPartner['id'], $hiddenIds);
 			}
 
-			return new DataResponse($this->addMasterDataUsage($paymentPartners, 'payment_partner_id'));
+			$paymentPartners = $this->addMasterDataUsage($paymentPartners, 'payment_partner_id');
+			return new DataResponse($this->attachPaymentPartnerHierarchy($paymentPartners));
 		} catch (\Exception $e) {
 			return $this->loggedErrorResponse($e);
 		}
@@ -341,7 +446,7 @@ class PaymentPartnerController extends Controller {
 	}
 
 	#[NoAdminRequired]
-	public function update(int $id, string $name = '', ?array $details = null): DataResponse {
+	public function update(int $id, string $name = '', ?array $details = null, ?int $parentPaymentPartnerId = null): DataResponse {
 			try {
 				if ($error = $this->authErrorResponse()) {
 					return $error;
@@ -372,9 +477,11 @@ class PaymentPartnerController extends Controller {
 					return $ownerError;
 				}
 
-				if ($this->findVisibleScopedNameMatch('cobudget_payment_partners', $name, $workspaceId, $id, $projectId, $paymentPartner['type'] ?? 'expense') !== null) {
-					return $this->errorResponse('A payment partner with this name already exists.', Http::STATUS_CONFLICT);
-				}
+			$nameChanged = $this->normalizeVisibleName($name) !== $this->normalizeVisibleName($paymentPartner['name']);
+			$parentChanged = $parentPaymentPartnerId !== null && $parentPaymentPartnerId !== (int)$paymentPartner['parent_payment_partner_id'];
+			if (($nameChanged || $parentChanged) && $this->findVisibleScopedNameMatch('cobudget_payment_partners', $name, $workspaceId, $id, $projectId, $paymentPartner['type'], $nameChanged ? null : $parentPaymentPartnerId) !== null) {
+				return $this->errorResponse('A payment partner with this name already exists.', Http::STATUS_CONFLICT);
+			}
 
 			$qb = $this->db->getQueryBuilder();
 			$qb->update('cobudget_payment_partners')
@@ -389,11 +496,14 @@ class PaymentPartnerController extends Controller {
 			} else {
 				$qb->andWhere($qb->expr()->eq('project_id', $qb->createNamedParameter($projectId, \PDO::PARAM_INT)));
 			}
-			$qb->executeStatement();
+			if ($error = $this->writePaymentPartner($qb, $id, $parentPaymentPartnerId)) {
+				return $error;
+			}
 
 			return new DataResponse($this->paymentPartnerResponse([
 				'id' => $id,
 				'name' => $name,
+				'parent_payment_partner_id' => ($parentPaymentPartnerId ?? (int)$paymentPartner['parent_payment_partner_id']) ?: null,
 				'type' => $paymentPartner['type'] ?? 'expense',
 				'is_global' => false,
 				'project_id' => $projectId
@@ -521,8 +631,9 @@ class PaymentPartnerController extends Controller {
 			} else {
 				$qb3->andWhere($qb3->expr()->eq('project_id', $qb3->createNamedParameter($projectId, \PDO::PARAM_INT)));
 			}
-			$qb3->executeStatement();
-			$this->removeProjectHiddenPaymentPartnerReference($id);
+			if ($error = $this->writePaymentPartner($qb3, $id, null, true)) {
+				return $error;
+			}
 			return new DataResponse(['status' => 'success']);
 		} catch (\Exception $e) {
 			return $this->loggedErrorResponse($e);
@@ -559,7 +670,8 @@ class PaymentPartnerController extends Controller {
 			$result = $qb->executeQuery();
 			$paymentPartners = $result->fetchAll();
 			$result->closeCursor();
-			return new DataResponse($this->addMasterDataUsage($paymentPartners, 'payment_partner_id', true));
+			$paymentPartners = $this->addMasterDataUsage($paymentPartners, 'payment_partner_id', true);
+			return new DataResponse($this->attachPaymentPartnerHierarchy($paymentPartners, true));
 		} catch (\Exception $e) {
 			return $this->loggedErrorResponse($e);
 		}
@@ -605,7 +717,7 @@ class PaymentPartnerController extends Controller {
 		}
 	}
 
-	public function adminUpdate(int $id, string $name = '', ?array $details = null): DataResponse {
+	public function adminUpdate(int $id, string $name = '', ?array $details = null, ?int $parentPaymentPartnerId = null): DataResponse {
 		try {
 			if ($adminError = $this->requireAdmin()) {
 				return $adminError;
@@ -629,8 +741,9 @@ class PaymentPartnerController extends Controller {
 				return $emailError;
 			}
 
-			$matches = $this->findGlobalNameMatches('cobudget_payment_partners', $name, $paymentPartner['type'] ?? 'expense', $id);
-			if ($matches !== []) {
+			$nameChanged = $this->normalizeVisibleName($name) !== $this->normalizeVisibleName($paymentPartner['name']);
+			$parentChanged = $parentPaymentPartnerId !== null && $parentPaymentPartnerId !== (int)$paymentPartner['parent_payment_partner_id'];
+			if (($nameChanged || $parentChanged) && $this->findGlobalNameMatches('cobudget_payment_partners', $name, $paymentPartner['type'], $id, $nameChanged ? null : $parentPaymentPartnerId) !== []) {
 				return $this->errorResponse('A global payment partner with this name already exists.', Http::STATUS_CONFLICT);
 			}
 
@@ -640,11 +753,14 @@ class PaymentPartnerController extends Controller {
 				->where($qb->expr()->eq('id', $qb->createNamedParameter($id, \PDO::PARAM_INT)))
 				->andWhere($qb->expr()->eq('is_global', $qb->createNamedParameter(true, \PDO::PARAM_BOOL)));
 			$this->applyPaymentPartnerDetails($qb, $details);
-			$qb->executeStatement();
+			if ($error = $this->writePaymentPartner($qb, $id, $parentPaymentPartnerId)) {
+				return $error;
+			}
 
 			return new DataResponse($this->paymentPartnerResponse([
 				'id' => $id,
 				'name' => $name,
+				'parent_payment_partner_id' => ($parentPaymentPartnerId ?? (int)$paymentPartner['parent_payment_partner_id']) ?: null,
 				'type' => $paymentPartner['type'] ?? 'expense',
 				'is_global' => true,
 				'is_hidden' => (bool)($paymentPartner['is_hidden'] ?? false),
@@ -696,7 +812,7 @@ class PaymentPartnerController extends Controller {
 				return $this->errorResponse('Payment partner not found', Http::STATUS_NOT_FOUND);
 			}
 
-			$matches = $this->findGlobalNameMatches('cobudget_payment_partners', (string)$paymentPartner['name'], $paymentPartner['type'] ?? 'expense', $id);
+			$matches = $this->findGlobalNameMatches('cobudget_payment_partners', (string)$paymentPartner['name'], $paymentPartner['type'] ?? 'expense', $id, (int)$paymentPartner['parent_payment_partner_id']);
 			if ($this->firstVisibleGlobalNameMatch($matches) !== null) {
 				return $this->errorResponse('A visible global payment partner with this name already exists.', Http::STATUS_CONFLICT);
 			}
@@ -724,6 +840,10 @@ class PaymentPartnerController extends Controller {
 				return $validationError;
 			}
 
+			if (!$this->getAdminGlobalPaymentPartner($id)) {
+				return $this->errorResponse('Payment partner not found', Http::STATUS_NOT_FOUND);
+			}
+
 			$qb = $this->db->getQueryBuilder();
 			$qb->select('id')
 				->from('cobudget_entries')
@@ -739,8 +859,9 @@ class PaymentPartnerController extends Controller {
 			$qb3->delete('cobudget_payment_partners')
 				->where($qb3->expr()->eq('id', $qb3->createNamedParameter($id)))
 				->andWhere($qb3->expr()->eq('is_global', $qb3->createNamedParameter(true, \PDO::PARAM_BOOL)));
-			$qb3->executeStatement();
-			$this->removeProjectHiddenPaymentPartnerReference($id);
+			if ($error = $this->writePaymentPartner($qb3, $id, null, true)) {
+				return $error;
+			}
 			return new DataResponse(['status' => 'success']);
 		} catch (\Exception $e) {
 			return $this->loggedErrorResponse($e);

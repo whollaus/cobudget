@@ -135,6 +135,7 @@ export default {
 	emits: ['open-entry-sidebar', 'selected-entry-missing'],
 	data() { const selection = annualReportSelection(this.$route.query); return { selection, ...areaOverviewOptions(this.$route.query), chartMode: 'cumulative', chartHiddenSeries: [], projects: [], categoryChoices: [], partnerChoices: [], hashtagChoices: [], filterChoices: { categoryIds: [], partnerIds: [], labels: [] }, report: null, loading: true, printing: false, exporting: false, csvMenuOpen: false, error: false, requestId: 0, filterChoiceRequest: 0, overviewPosition: null, openedDetailFromOverview: false, initialPeriodCentered: false, scrollState: { overflow: false, canScrollLeft: false, canScrollRight: false }, reportScrollObserver: null, reportScrollDisposed: false } },
 	computed: {
+		directLookupLabel() { return this.selection.grouping === 'paymentPartners' ? this.$texts.common.mainPaymentPartner() : this.$texts.common.mainCategory() },
 		filterProps() {
 			return {
 				selection: this.selection, years: this.yearOptions, periodLabel: this.titleRangeLabel, categories: this.categoryChoices, partners: this.partnerChoices, hashtags: this.hashtagChoices,
@@ -154,7 +155,7 @@ export default {
 		focusedDetail() {
 			const identity = JSON.parse(this.detailIdentity)
 			if (!this.detailRequested || !this.report || identity.detailArea !== undefined) return null
-			const detail = resolveReportDetail(identity, this.report, this.paymentTypes.flatMap(type => this.groupRows(type)), this.totalRows, this.$texts.common.mainCategory())
+			const detail = resolveReportDetail(identity, this.report, this.paymentTypes.flatMap(type => this.groupRows(type)), this.totalRows, this.directLookupLabel)
 			return detail ? { ...detail, route: annualPaymentRoute(this.selection, this.report.periods[detail.index], detail.row.type, detail.total ? null : detail.row) } : null
 		},
 		titleRangeLabel() {
@@ -694,7 +695,7 @@ export default {
 			const decorate = row => ({
 				...row, key: `${type}-${row.reportKey ?? row.id}-${Boolean(row.direct)}`, type,
 				label: row.areaId !== undefined ? (row.areaId === 0 ? this.$texts.annual.withoutArea() : row.name)
-					: row.direct ? this.$texts.common.mainCategory()
+					: row.direct ? this.directLookupLabel
 						: row.id === 0 ? (this.selection.grouping === 'categories' ? this.$texts.annual.noCategory() : this.$texts.annual.noPartner()) : row.name,
 				children: (row.children || []).map(decorate), areas: (row.areas || []).map(decorate),
 			})

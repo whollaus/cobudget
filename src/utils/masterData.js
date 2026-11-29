@@ -4,25 +4,25 @@ export const recordFlag = value => value === true || value === 1 || value === '1
 /** Group identities for display only; retain the real record of every scope. */
 export function groupMasterData(scopes, kind) {
 	const groups = new Map()
+	const parentField = kind === 'categories' ? 'parent_category_id' : 'parent_payment_partner_id'
 	for (const scope of scopes) {
 		const records = scope[kind] || []
-		const byId = new Map(records.map(record => [Number(record.id), record]))
-		const path = (record, seen = new Set()) => {
-			if (!record || seen.has(Number(record.id))) return []
-			seen.add(Number(record.id))
-			return [...path(byId.get(Number(record.parent_category_id)), seen), normalized(record.name)]
-		}
-		for (const record of records) {
-			const parts = kind === 'categories' ? path(record) : [normalized(record.name)]
-			const base = JSON.stringify([record.type, ...parts])
-			// Legacy duplicates within one scope remain individually reachable.
+		const parentKeys = new Map()
+		// Compute each root's actual grouping key first. Legacy duplicate names
+		// in a scope receive distinct keys, so their children stay with the right ID.
+		const roots = records.filter(record => !Number(record[parentField]))
+		const children = records.filter(record => Number(record[parentField]) > 0)
+		for (const record of [...roots, ...children]) {
+			const parentId = Number(record[parentField])
+			const parentKey = parentId ? parentKeys.get(parentId) ?? JSON.stringify(['missing', parentId]) : ''
+			const base = JSON.stringify([record.type, parentKey, normalized(record.name)])
 			let key = base
 			let duplicate = 1
 			while (groups.get(key)?.records[scope.key]) key = `${base}:${++duplicate}`
+			if (!parentKey) parentKeys.set(Number(record.id), key)
 			if (!groups.has(key)) groups.set(key, {
 				key, name: record.name, type: record.type, icon: record.icon || 'Shape',
-				parentKey: parts.length > 1 ? JSON.stringify([record.type, ...parts.slice(0, -1)]) : '',
-				depth: parts.length - 1, records: {},
+				parentKey, depth: parentKey ? 1 : 0, records: {},
 			})
 			groups.get(key).records[scope.key] = record
 		}

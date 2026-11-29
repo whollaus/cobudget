@@ -122,6 +122,7 @@ class BackupService {
 		'cobudget_payment_partners' => [
 			'id',
 			'name',
+			'parent_payment_partner_id',
 			'number',
 			'salutation',
 			'title',
@@ -334,6 +335,11 @@ class BackupService {
 		'cobudget_budget_snapshots' => ['user_id'],
 	];
 
+	private const LOOKUP_PARENT_COLUMNS = [
+		'cobudget_categories' => 'parent_category_id',
+		'cobudget_payment_partners' => 'parent_payment_partner_id',
+	];
+
 	private const BACKUP_INTERNAL_REFERENCES = [
 		['sourceTable' => 'cobudget_reminders', 'column' => 'entry_id', 'targetTable' => 'cobudget_entries'],
 		['sourceTable' => 'cobudget_projects', 'column' => 'workspace_id', 'targetTable' => 'cobudget_workspaces'],
@@ -342,6 +348,7 @@ class BackupService {
 		['sourceTable' => 'cobudget_categories', 'column' => 'workspace_id', 'targetTable' => 'cobudget_workspaces'],
 		['sourceTable' => 'cobudget_categories', 'column' => 'project_id', 'targetTable' => 'cobudget_projects'],
 		['sourceTable' => 'cobudget_categories', 'column' => 'parent_category_id', 'targetTable' => 'cobudget_categories'],
+		['sourceTable' => 'cobudget_payment_partners', 'column' => 'parent_payment_partner_id', 'targetTable' => 'cobudget_payment_partners'],
 		['sourceTable' => 'cobudget_payment_partners', 'column' => 'workspace_id', 'targetTable' => 'cobudget_workspaces'],
 		['sourceTable' => 'cobudget_payment_partners', 'column' => 'project_id', 'targetTable' => 'cobudget_projects'],
 		['sourceTable' => 'cobudget_entries', 'column' => 'workspace_id', 'targetTable' => 'cobudget_workspaces'],
@@ -834,6 +841,7 @@ class BackupService {
 				}
 
 				$userMap = $sourceUserId !== $userId ? [$sourceUserId => $userId] : [];
+				$this->assertLookupHierarchyConsistency($archive['tables']);
 				$tables = $this->preparePersonalImportTables($archive['tables'], $userId, $sourceUserId);
 				$settings = [$userId => $this->normalizeUserSettings(
 					$this->applyUserMapToSettings([$sourceUserId => is_array($archive['settings']) ? $archive['settings'] : []], $userMap)[$userId] ?? [],
@@ -844,7 +852,7 @@ class BackupService {
 				$this->assertPersonalImportContainsOnlyUser($tables, $userId);
 				$this->assertReferencedUsersExist($tables, [$userId]);
 				$this->assertBackupInternalReferences($tables);
-				$this->assertCategoryHierarchyConsistency($tables);
+				$this->assertLookupHierarchyConsistency($tables);
 				$this->assertProjectCategoryVisibilityConsistency($tables);
 				$this->assertProjectMemberConsistency($tables);
 				$this->assertPersonalImportTargetIsEmpty($userId);
@@ -904,7 +912,7 @@ class BackupService {
 				$settings = $this->completeRestoreSettingsForTableUsers($settings, $tables);
 				$this->assertReferencedUsersExist($tables, array_keys($settings));
 				$this->assertBackupInternalReferences($tables);
-				$this->assertCategoryHierarchyConsistency($tables);
+				$this->assertLookupHierarchyConsistency($tables);
 				$this->assertProjectCategoryVisibilityConsistency($tables);
 				$this->assertProjectMemberConsistency($tables);
 
@@ -1765,6 +1773,7 @@ class BackupService {
 			$primaryWorkspaceId
 		);
 		$categoryPreparation = $this->preparePersonalLookupRows(
+			'parent_category_id',
 			$prepared['cobudget_categories'],
 			$lookupWorkspaceUsage['cobudget_categories'],
 			$sourceUserId,
@@ -1775,6 +1784,7 @@ class BackupService {
 			$primaryWorkspaceId
 		);
 		$paymentPartnerPreparation = $this->preparePersonalLookupRows(
+			'parent_payment_partner_id',
 			$prepared['cobudget_payment_partners'],
 			$lookupWorkspaceUsage['cobudget_payment_partners'],
 			$sourceUserId,
@@ -2136,35 +2146,33 @@ class BackupService {
 			}
 		}
 
-		$categoriesById = [];
-		foreach ($tables['cobudget_categories'] ?? [] as $category) {
-			$categoryId = $this->nullableId($category['id'] ?? null);
-			if ($categoryId !== null) {
-				$categoriesById[$categoryId] = $category;
+		// Every imported child needs a copy of its root in the same destination
+		// workspace, even if no payment directly references that root.
+		foreach (self::LOOKUP_PARENT_COLUMNS as $table => $parentColumn) {
+			foreach ($tables[$table] ?? [] as $row) {
+				$parentId = $this->nullableId($row[$parentColumn] ?? null);
+				if ($parentId === null) {
+					continue;
+				}
+				$destinations = $usage[$table][(int)$row['id']] ?? [];
+				$workspaceId = $this->nullableId($row['workspace_id'] ?? null);
+				if (isset($workspaceIds[$workspaceId]) && ($row['user_id'] ?? null) === $sourceUserId) {
+					$destinations[$workspaceId] = true;
+				}
+				if ($destinations === [] && $primaryWorkspaceId !== null) {
+					$destinations[$primaryWorkspaceId] = true;
+				}
+				foreach (array_keys($destinations) as $destinationId) {
+					$record($usage[$table], $parentId, (int)$destinationId);
+				}
 			}
-		}
-		$pendingCategoryIds = array_map('intval', array_keys($usage['cobudget_categories']));
-		$visitedCategoryIds = [];
-		while ($pendingCategoryIds !== []) {
-			$categoryId = array_shift($pendingCategoryIds);
-			if ($categoryId <= 0 || isset($visitedCategoryIds[$categoryId])) {
-				continue;
-			}
-			$visitedCategoryIds[$categoryId] = true;
-			$parentId = $this->nullableId($categoriesById[$categoryId]['parent_category_id'] ?? null);
-			if ($parentId === null || !isset($categoriesById[$parentId])) {
-				continue;
-			}
-			foreach (array_keys($usage['cobudget_categories'][$categoryId] ?? []) as $workspaceId) {
-				$record($usage['cobudget_categories'], $parentId, (int)$workspaceId);
-			}
-			$pendingCategoryIds[] = $parentId;
 		}
 
 		return $usage;
 	}
 
 	private function preparePersonalLookupRows(
+		string $parentColumn,
 		array $rows,
 		array $workspaceUsage,
 		string $sourceUserId,
@@ -2237,8 +2245,8 @@ class BackupService {
 				$preparedRows[] = $copy;
 				$idByWorkspace[$oldId][$targetWorkspaceId] = $preparedId;
 				$aliases[$oldId][] = $preparedId;
-				if (array_key_exists('parent_category_id', $row)) {
-					$sourceParentByPreparedId[$preparedId] = $this->nullableId($row['parent_category_id']);
+				if (array_key_exists($parentColumn, $row)) {
+					$sourceParentByPreparedId[$preparedId] = $this->nullableId($row[$parentColumn]);
 				}
 			}
 		}
@@ -2250,7 +2258,7 @@ class BackupService {
 			}
 			$oldParentId = $sourceParentByPreparedId[$preparedId];
 			$targetWorkspaceId = $this->nullableId($preparedRow['workspace_id'] ?? null);
-			$preparedRow['parent_category_id'] = $oldParentId !== null && $targetWorkspaceId !== null
+			$preparedRow[$parentColumn] = $oldParentId !== null && $targetWorkspaceId !== null
 				? ($idByWorkspace[$oldParentId][$targetWorkspaceId] ?? null)
 				: null;
 		}
@@ -2517,31 +2525,33 @@ class BackupService {
 	private function insertTablesWithGeneratedIds(array $tables): array {
 		$idMaps = array_fill_keys(self::BACKUP_TABLES, []);
 		$pendingProjectCategoryVisibility = [];
-		$pendingCategoryReferences = [];
 		$pendingEntryReferences = [];
 		$pendingAttachmentReferences = [];
 		$existingGlobalLookupIds = $this->existingVisibleGlobalLookupIds();
 
 		foreach (self::BACKUP_TABLES as $table) {
-			foreach ($tables[$table] ?? [] as $row) {
+			$rows = $tables[$table] ?? [];
+			$parentColumn = self::LOOKUP_PARENT_COLUMNS[$table] ?? null;
+			if ($parentColumn !== null) {
+				// A child can precede its parent in the archive (older child, newer parent).
+				usort($rows, static fn (array $a, array $b): int => !empty($a[$parentColumn]) <=> !empty($b[$parentColumn]));
+			}
+			$missingGlobalRoots = [];
+			$areaRootIds = [];
+			foreach ($rows as $row) {
 				$oldId = $this->nullableId($row['id'] ?? null);
-				if (
-					$oldId !== null
-					&& in_array($table, ['cobudget_categories', 'cobudget_payment_partners'], true)
-					&& (bool)($row['is_global'] ?? false)
-				) {
-					$globalKey = $this->globalLookupKey(
-						(string)($row['name'] ?? ''),
-						(string)($row['type'] ?? '')
-					);
-					$existingGlobalId = $existingGlobalLookupIds[$table][$globalKey] ?? null;
+				$oldLookupParentId = $parentColumn === null ? null : $this->nullableId($row[$parentColumn] ?? null);
+				$lookupParentId = $oldLookupParentId === null ? null : $idMaps[$table][$oldLookupParentId];
+				$sourceGlobal = $parentColumn !== null && $this->backupBool($row['is_global'] ?? false);
+				if ($oldId !== null && $sourceGlobal) {
+					$globalKey = $this->globalLookupKey((string)($row['name'] ?? ''), (string)($row['type'] ?? ''));
+					$existingGlobalId = $existingGlobalLookupIds[$table][$lookupParentId ?? 0][$globalKey] ?? null;
 					if ($existingGlobalId !== null) {
 						$idMaps[$table][$oldId] = (int)$existingGlobalId;
 						continue;
 					}
 
-					// The source server had a global value which is unavailable on the
-					// target server. Preserve it as a private value in the imported workspace.
+					// Preserve missing target globals as private rows without changing target catalogues.
 					$row['is_global'] = false;
 				}
 				$oldParentId = $table === 'cobudget_entries' ? $this->nullableId($row['recurrence_parent_id'] ?? null) : null;
@@ -2549,7 +2559,6 @@ class BackupService {
 					? (string)($row['hidden_category_ids'] ?? '[]')
 					: '[]';
 				$oldHiddenPartnerIds = $table === 'cobudget_projects' ? (string)($row['hidden_payment_partner_ids'] ?? '[]') : '[]';
-				$oldCategoryParentId = $table === 'cobudget_categories' ? $this->nullableId($row['parent_category_id'] ?? null) : null;
 				$oldSeriesId = $table === 'cobudget_entries' ? $this->nullableId($row['recurrence_series_id'] ?? null) : null;
 				$oldSourceEntryId = $table === 'cobudget_entries' ? $this->nullableId($row['source_entry_id'] ?? null) : null;
 				$oldSourceAttachmentId = $table === 'cobudget_entry_attachments' ? $this->nullableId($row['source_attachment_id'] ?? null) : null;
@@ -2559,8 +2568,21 @@ class BackupService {
 					$row['recurrence_series_id'] = null;
 					$row['source_entry_id'] = null;
 				}
-				if ($table === 'cobudget_categories') {
-					$row['parent_category_id'] = null;
+				if ($parentColumn !== null) {
+					$areaId = $this->nullableId($row['project_id'] ?? null);
+					if ($areaId !== null && isset($missingGlobalRoots[$oldLookupParentId])) {
+						// A missing global root became personal. Give each retained area
+						// its own root rather than linking an area child to a private row.
+						$areaRootIds[$oldLookupParentId][$areaId] ??= $this->insertRowGenerated(
+							$table,
+							array_replace($missingGlobalRoots[$oldLookupParentId], ['project_id' => $areaId])
+						);
+						$lookupParentId = $areaRootIds[$oldLookupParentId][$areaId];
+					}
+					$row[$parentColumn] = $lookupParentId;
+					if ($sourceGlobal && $oldId !== null && $oldLookupParentId === null) {
+						$missingGlobalRoots[$oldId] = $row;
+					}
 				}
 				if ($table === 'cobudget_projects') {
 					$row['hidden_category_ids'] = '[]';
@@ -2580,12 +2602,6 @@ class BackupService {
 						'old_parent_id' => $oldParentId,
 						'old_series_id' => $oldSeriesId,
 						'old_source_id' => $oldSourceEntryId,
-					];
-				}
-				if ($table === 'cobudget_categories' && $newId > 0 && $oldCategoryParentId !== null) {
-					$pendingCategoryReferences[] = [
-						'new_id' => $newId,
-						'old_parent_id' => $oldCategoryParentId,
 					];
 				}
 				if ($table === 'cobudget_projects' && $newId > 0 && ($oldHiddenCategoryIds !== '[]' || $oldHiddenPartnerIds !== '[]')) {
@@ -2614,17 +2630,6 @@ class BackupService {
 			$qb->update('cobudget_projects')
 				->set('hidden_category_ids', $qb->createNamedParameter($hiddenCategoryIds))
 				->set('hidden_payment_partner_ids', $qb->createNamedParameter($this->remapJsonIdSetting($reference['old_hidden_partner_ids'], $idMaps['cobudget_payment_partners'])))
-				->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$reference['new_id'], \PDO::PARAM_INT)));
-			$qb->executeStatement();
-		}
-		foreach ($pendingCategoryReferences as $reference) {
-			$parentId = $categoryMap[$reference['old_parent_id']] ?? null;
-			if ($parentId === null || (int)$parentId === (int)$reference['new_id']) {
-				continue;
-			}
-			$qb = $this->db->getQueryBuilder();
-			$qb->update('cobudget_categories')
-				->set('parent_category_id', $qb->createNamedParameter((int)$parentId, \PDO::PARAM_INT))
 				->where($qb->expr()->eq('id', $qb->createNamedParameter((int)$reference['new_id'], \PDO::PARAM_INT)));
 			$qb->executeStatement();
 		}
@@ -2675,9 +2680,9 @@ class BackupService {
 			'cobudget_payment_partners' => [],
 		];
 
-		foreach (array_keys($lookupIds) as $table) {
+		foreach (self::LOOKUP_PARENT_COLUMNS as $table => $parentColumn) {
 			$qb = $this->db->getQueryBuilder();
-			$qb->select('id', 'name', 'type')
+			$qb->select('id', 'name', 'type', $parentColumn)
 				->from($table)
 				->where($qb->expr()->eq('is_global', $qb->createNamedParameter(true, \PDO::PARAM_BOOL)))
 				->andWhere($qb->expr()->eq('is_hidden', $qb->createNamedParameter(false, \PDO::PARAM_BOOL)))
@@ -2690,8 +2695,9 @@ class BackupService {
 						(string)($row['name'] ?? ''),
 						(string)($row['type'] ?? '')
 					);
-					if ($key !== '|' && !isset($lookupIds[$table][$key])) {
-						$lookupIds[$table][$key] = (int)$row['id'];
+					$parentId = (int)($row[$parentColumn] ?? 0);
+					if ($key !== '|' && !isset($lookupIds[$table][$parentId][$key])) {
+						$lookupIds[$table][$parentId][$key] = (int)$row['id'];
 					}
 				}
 			} finally {
@@ -3121,53 +3127,10 @@ class BackupService {
 		}
 	}
 
-	private function assertCategoryHierarchyConsistency(array $tables): void {
-		$categories = [];
-		foreach ($tables['cobudget_categories'] ?? [] as $category) {
-			$categoryId = $this->nullableId($category['id'] ?? null);
-			if ($categoryId !== null) {
-				$categories[$categoryId] = $category;
-			}
-		}
-
-		foreach ($categories as $categoryId => $category) {
-			$parentId = $this->nullableId($category['parent_category_id'] ?? null);
-			if ($parentId === null) {
-				continue;
-			}
-			$parent = $categories[$parentId] ?? null;
-			if ($parent === null || $parentId === $categoryId) {
-				throw new \InvalidArgumentException('Backup enthält eine ungültige Kategorie-Hierarchie.');
-			}
-			if ($this->nullableId($parent['parent_category_id'] ?? null) !== null) {
-				throw new \InvalidArgumentException('Backup enthält mehr als eine Unterkategorie-Ebene.');
-			}
-			if ((string)($parent['type'] ?? '') !== (string)($category['type'] ?? '')) {
-				throw new \InvalidArgumentException('Backup verknüpft Kategorien unterschiedlicher Typen.');
-			}
-
-			$categoryIsGlobal = $this->backupBool($category['is_global'] ?? false);
-			$parentIsGlobal = $this->backupBool($parent['is_global'] ?? false);
-			if ($categoryIsGlobal && !$parentIsGlobal) {
-				throw new \InvalidArgumentException('Backup verknüpft eine globale Kategorie mit einer lokalen Hauptkategorie.');
-			}
-			if ($parentIsGlobal) {
-				continue;
-			}
-
-			$categoryWorkspaceId = $this->nullableId($category['workspace_id'] ?? null);
-			$parentWorkspaceId = $this->nullableId($parent['workspace_id'] ?? null);
-			$categoryProjectId = $this->nullableId($category['project_id'] ?? null);
-			$parentProjectId = $this->nullableId($parent['project_id'] ?? null);
-			if ($categoryWorkspaceId === null || $categoryWorkspaceId !== $parentWorkspaceId) {
-				throw new \InvalidArgumentException('Backup verknüpft Kategorien aus unterschiedlichen Workspaces.');
-			}
-			if ($categoryProjectId !== $parentProjectId) {
-				throw new \InvalidArgumentException('Backup verknüpft Kategorien aus unterschiedlichen Bereichen.');
-			}
-			if ($categoryProjectId === null
-				&& trim((string)($category['user_id'] ?? '')) !== trim((string)($parent['user_id'] ?? ''))) {
-				throw new \InvalidArgumentException('Backup verknüpft persönliche Kategorien unterschiedlicher Benutzer.');
+	private function assertLookupHierarchyConsistency(array $tables): void {
+		foreach (self::LOOKUP_PARENT_COLUMNS as $table => $parentColumn) {
+			if ($this->dataIntegrityService->invalidLookupParentIds($tables[$table] ?? [], $parentColumn) !== []) {
+				throw new \InvalidArgumentException("Backup enthält eine ungültige Hierarchie in $table.");
 			}
 		}
 	}

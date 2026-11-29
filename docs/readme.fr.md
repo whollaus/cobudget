@@ -17,8 +17,9 @@ paiements que vous enregistrez.
 
 ## Fonctionnalités
 
-- **Paiements :** revenus et dépenses, catégories, partenaires de paiement,
-  libellés et tags.
+- **Paiements :** revenus et dépenses, catégories et partenaires de paiement sur deux niveaux,
+  libellés et tags. Les libellés sélectionnés placent les catégories et partenaires de paiement correspondants en tête des suggestions.
+  Dans les filtres des paiements et des rapports, une recherche affiche chaque entrée principale juste au-dessus des sous-entrées correspondantes.
 - **Planification :** paiements récurrents, objectifs budgétaires, rapports, comparaisons
   et prévisions.
 - **Espaces partagés :** indiquez qui a payé, choisissez la répartition et

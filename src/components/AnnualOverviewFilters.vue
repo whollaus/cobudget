@@ -55,7 +55,7 @@
 						<span v-if="activeSections.categories" class="cobudget-filter-dot" aria-hidden="true" />
 						<ChevronRightIcon :size="18" />
 					</NcButton>
-					<PaymentFilterSelect v-show="activeSubmenu === 'categories'" :open="activeSubmenu === 'categories'" :show-back="false" multiple
+					<PaymentFilterSelect v-show="activeSubmenu === 'categories'" :open="activeSubmenu === 'categories'" :show-back="false" multiple searchable
 						:model-value="normalized.categories" :options="categoryChoices" :label="$texts.analytics.category()"
 						:group-kinds="$enableIncomes !== false ? ['income', 'expense'] : ['expense']" :group-labels="categoryGroupLabels"
 						:group-disclosure-label="$texts.filters.chooseCategories()" @update:model-value="setSelection('categories', $event)" />
@@ -67,7 +67,7 @@
 						<span v-if="activeSections.partners" class="cobudget-filter-dot" aria-hidden="true" />
 						<ChevronRightIcon :size="18" />
 					</NcButton>
-					<PaymentFilterSelect v-show="activeSubmenu === 'partners'" :open="activeSubmenu === 'partners'" :show-back="false" multiple
+					<PaymentFilterSelect v-show="activeSubmenu === 'partners'" :open="activeSubmenu === 'partners'" :show-back="false" multiple searchable
 						:model-value="normalized.partners" :options="partnerChoices" :label="$texts.analytics.paymentPartner()"
 						:group-kinds="$enableIncomes !== false ? ['income', 'expense'] : ['expense']" :group-labels="partnerGroupLabels"
 						:group-disclosure-label="$texts.filters.choosePaymentPartners()" @update:model-value="setSelection('partners', $event)" />
@@ -239,7 +239,7 @@ export default {
 			}))]
 		},
 		partnerGroupLabels() { return { income: this.$texts.filters.allIncomePartners(), expense: this.$texts.filters.allExpensePartners() } },
-		partnerChoices() { return [{ value: 0, label: this.$texts.annual.noPartner() }, ...this.partnerOptions.filter(option => option.id > 0).map(option => ({ ...option, value: option.id }))] },
+		partnerChoices() { return [{ value: 0, label: this.$texts.annual.noPartner() }, ...this.partnerOptions.filter(option => option.id > 0).map(option => ({ ...option, value: option.id, label: option.name, accessibleLabel: option.pathLabel }))] },
 		labelChoices() { return [{ value: null, label: this.$texts.filters.allLabels() }, ...this.labelOptions.map(option => ({ value: option.key, label: option.label }))] },
 		partnerTypes() { return this.kindTypes(this.partnerOptions) },
 		hashtagNames() { return new Map(this.hashtagOptions.map(option => [option.id, option.name])) },
@@ -274,37 +274,10 @@ export default {
 			return this.sectionTitle(this.activeSubmenu)
 		},
 		categoryOptions() {
-			const used = this.usedIds(this.categoryIds, this.normalized.categories)
-			const options = this.kindGroups(this.categories, used).flatMap(group => {
-				const sorted = sortCategoriesHierarchically(group.items)
-				const visibleIds = new Set(sorted.map(category => Number(category.id)))
-				return sorted.map(category => {
-					const child = visibleIds.has(categoryParentId(category))
-					const name = String(category.name || '').trim()
-					const parent = this.categories.find(item => Number(item.id) === categoryParentId(category))
-					const parentName = parent?.name || category.parent_name || ''
-					const pathLabel = categoryPathLabel({ ...category, parent_name: parentName })
-					return {
-						id: Number(category.id), name, icon: category.icon || 'Shape',
-						parentId: categoryParentId(category), pathLabel, context: !child ? parentName : '',
-						label: child ? categoryChoiceLabel(category) : name,
-						child,
-						type: group.type,
-					}
-				})
-			}).filter(option => Number.isSafeInteger(option.id) && option.id > 0 && option.label)
-			if (used.has(0)) options.unshift({ id: 0, label: this.$texts.annual.noCategory(), child: false, type: '' })
-			return options
+			return this.lookupOptions(this.categories, this.usedIds(this.categoryIds, this.normalized.categories), true)
 		},
 		partnerOptions() {
-			const used = this.usedIds(this.partnerIds, this.normalized.partners)
-			const byLabel = (left, right) => left.label.localeCompare(right.label, undefined, { sensitivity: 'base' })
-			const options = this.kindGroups(this.partners, used).flatMap(group => group.items
-				.map(partner => ({ id: Number(partner.id), label: String(partner.name || '').trim(), child: false, type: group.type }))
-				.filter(option => Number.isSafeInteger(option.id) && option.id > 0 && option.label)
-				.sort(byLabel))
-			if (used.has(0)) options.unshift({ id: 0, label: this.$texts.annual.noPartner(), child: false, type: '' })
-			return options
+			return this.lookupOptions(this.partners, this.usedIds(this.partnerIds, this.normalized.partners), false)
 		},
 		hashtagOptions() {
 			return [...this.hashtags]
@@ -346,6 +319,30 @@ export default {
 		if (this.fitFrame && typeof window !== 'undefined') cancelAnimationFrame(this.fitFrame)
 	},
 	methods: {
+		lookupOptions(items, used, isCategory) {
+			const byId = new Map(items.map(item => [Number(item.id), item]))
+			const options = this.kindGroups(items, used).flatMap(group => {
+				const sorted = sortCategoriesHierarchically(group.items)
+				const visibleIds = new Set(sorted.map(item => Number(item.id)))
+				return sorted.map(item => {
+					const parentId = categoryParentId(item)
+					const child = visibleIds.has(parentId)
+					const name = String(item.name || '').trim()
+					const parent = byId.get(parentId)
+					const parentName = parent?.name || item.parent_name || ''
+					const pathLabel = categoryPathLabel({ ...item, parent_name: parentName })
+					return {
+						id: Number(item.id), name, icon: isCategory ? item.icon || 'Shape' : undefined,
+						parentId, lookupNumber: isCategory ? item.code : item.number, pathLabel, context: !child ? parentName : '',
+						label: child ? categoryChoiceLabel(item) : name,
+						child,
+						type: group.type,
+					}
+				})
+			}).filter(option => Number.isSafeInteger(option.id) && option.id > 0 && option.label)
+			if (used.has(0)) options.unshift({ id: 0, label: isCategory ? this.$texts.annual.noCategory() : this.$texts.annual.noPartner(), child: false, type: '' })
+			return options
+		},
 		filterChipIcon,
 		sectionTitle(key) {
 			return { areas: this.$texts.analytics.areas(), period: this.$texts.analytics.period(), categories: this.$texts.analytics.category(), partners: this.$texts.analytics.paymentPartner(),

@@ -16,7 +16,8 @@ you record.
 
 ## Features
 
-- **Payments:** income, expenses, categories, payment partners, labels and tags.
+- **Payments:** income, expenses, two-level categories and payment partners, labels and tags. Selected labels prioritize matching categories and payment partners.
+  In payment and report filters, searching for a child shows its parent directly above the matching entries.
 - **Planning:** recurring payments, budget goals, reports, comparisons and forecasts.
 - **Shared areas:** record who paid, choose the split and settle outstanding
   balances. Your personal overview counts your share; shared areas show the total.

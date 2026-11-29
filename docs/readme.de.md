@@ -17,8 +17,9 @@ Zahlungen, die du erfasst.
 
 ## Funktionen
 
-- **Zahlungen:** Einnahmen und Ausgaben mit Kategorien, Zahlungspartnern,
-  Labels und Tags erfassen.
+- **Zahlungen:** Einnahmen und Ausgaben mit zweistufigen Kategorien und Zahlungspartnern,
+  Labels und Tags erfassen. Ausgewählte Labels zeigen passende Kategorien und Zahlungspartner zuerst.
+  In Zahlungs- und Berichtsfiltern steht bei der Suche nach Untereinträgen der Haupteintrag direkt über den Treffern.
 - **Planung:** wiederkehrende Zahlungen, Budgetziele, Auswertungen, Vergleiche
   und Prognosen nutzen.
 - **Gemeinsame Bereiche:** festhalten, wer bezahlt hat, Anteile wählen und offene Salden

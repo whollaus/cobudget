@@ -209,7 +209,7 @@ exception; do not remove keyboard focus rings elsewhere.
 
 - Sidebar payment destinations are Payments, Income, Expenses and Planned as
   siblings. Feature availability controls them; an empty result alone does not
-  remove navigation. Labels are not separate sidebar destinations.
+  remove navigation. Subscription is a label preset in the Payments title menu.
 - Main destinations follow as Areas, Budget goals, Reports, Settings. Areas show
   active children; an empty group has neither collapse arrow nor lower divider.
 - Payments' title menu includes enabled label presets without a “Quick selection”
@@ -249,7 +249,7 @@ own the outer surface; do not add another shaded box inside them.
 - Use `PaymentFilterSelect` for category/partner hierarchy, unassigned choices,
   grouped income/expense choices and labels. The main filter flows use its
   native switches; reuse the component's checkbox mode only where requested by
-  its consumer. Retain hierarchy and search context rather than flattening it.
+  its consumer. In category and partner filters, local search shows one parent above its matching children. When the scope only offers the children, render their known parent as a text label. Typing changes the visible choices only.
 - Multiple values within a dimension combine as alternatives; dimensions combine
   as restrictions. Whole income/expense groups can coexist with individual
   values from the other group. “All labels” clears label restrictions.
@@ -458,9 +458,8 @@ a **successful** empty active-area load, new/unassigned payments hide the field
 and use Without area automatically. A failed load must not clear a selection;
 an existing assigned payment retains its area context, including archived areas.
 
-`EntryLookupSelect` preserves stable IDs, category hierarchy, non-selectable
-frequent/group headings and scoped availability. Parent context is shown when
-needed, without repeating an adjacent parent heading. Optional numbers are
+`EntryLookupSelect` preserves stable IDs, two-level category and payment partner hierarchies, non-selectable
+frequent/group headings and scoped availability. Selected payment labels reorder suggestions in both lookups while preserving the current selection and search access to every available option. Frequent suggestions show each available parent once above its ranked children. The highest-ranked member determines the group’s position. The complete category and payment partner lists include frequent suggestions, with children directly below their parent. Search shows each available parent once above its matching children, including when only a child matches the query. Every child option has an indented ↳ marker. When a child appears without its parent, the option also shows the parent name. Optional numbers are
 reactive opt-in display preferences; hiding them must not erase stored values.
 Inline New/Add creates a local draft only; typing or searching does not create
 records until the payment is saved. Keep detached menus inside the visible

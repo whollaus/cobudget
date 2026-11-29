@@ -307,7 +307,7 @@ final class ApiV1EntriesService {
 				$qb->expr()->isNull('project_id')
 			);
 
-		$qb->select('id', 'name', 'type', 'project_id', 'is_global')
+		$qb->select('id', 'name', 'type', 'parent_payment_partner_id', 'project_id', 'is_global')
 			->from('cobudget_payment_partners')
 			->where($qb->expr()->orX($globalScope, $localScope))
 			->orderBy('name', 'ASC')
@@ -326,6 +326,7 @@ final class ApiV1EntriesService {
 				'id' => $id,
 				'name' => (string)$row['name'],
 				'type' => (string)$row['type'],
+				'parent_payment_partner_id' => isset($row['parent_payment_partner_id']) ? (int)$row['parent_payment_partner_id'] : null,
 				'project_id' => $row['project_id'] !== null ? (int)$row['project_id'] : null,
 				'is_global' => $this->dbBool($row['is_global'] ?? false),
 			];

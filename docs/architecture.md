@@ -59,6 +59,7 @@ describes the automated server matrix.
 - Normal app data is workspace-scoped.
 - The active workspace is selected through `X-Workspace-Id`.
 - The backend may only accept `X-Workspace-Id` values that belong to the authenticated user.
+- Categories and payment partners each support one optional parent. Payment partners must share their parent’s income/expense type. A parent belongs to the same scope or is global. Existing payments retain their partner ID when the partner is grouped.
 - Entries, projects, categories, payment partners, and templates must not accept foreign workspace IDs.
 - The personal reminders organizer is another explicit user-global scope. It uses
   only the authenticated account, not `X-Workspace-Id`; linked payment visibility

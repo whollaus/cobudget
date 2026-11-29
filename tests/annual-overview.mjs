@@ -130,7 +130,12 @@ for (const projectId of [null, 12]) {
 				assert.equal(parsed.filters.dateFrom, period.dateFrom)
 				assert.equal(parsed.filters.dateTo, period.dateTo)
 				assert.equal(parsed.filters.includeFuturePayments, includeFuturePayments)
-				assert.equal(parsed.filters[grouping === 'categories' ? 'categoryId' : 'paymentPartnerId'], row?.id ?? null)
+				if (grouping === 'paymentPartners' && row?.children?.length) {
+					assert.deepEqual(JSON.parse(parsed.filters.reportFilters), [{ dimension: grouping, id: String(row.id), direct: false }])
+					assert.equal(parsed.filters.paymentPartnerId, null, 'An exact partner filter would exclude children')
+				} else {
+					assert.equal(parsed.filters[grouping === 'categories' ? 'categoryId' : 'paymentPartnerId'], row?.id ?? null)
+				}
 				assert.equal(parsed.filters.includeSubcategories, grouping === 'categories' && Boolean(row?.children?.length))
 				const nextPage = serialize({ ...parsed, page: 2, includePagination: true })
 				assert.deepEqual(parse(nextPage).filters, parsed.filters, 'Paging retains all drilldown filters')
@@ -678,6 +683,13 @@ bindings.AnnualOverviewFilters = component('src/components/AnnualOverviewFilters
  state.categoryIds = [0, 2, 3]
  assert.equal(state.categoryOptions.find(option => option.id === 2).context, 'Home', 'An unavailable parent is context only, not a new filter choice')
  assert.equal(state.categoryOptions.some(option => option.id === 1), false)
+ const reportMatches = bindings.PaymentFilterSelect.methods.lookupMatches.call({
+  options: filters.computed.categoryChoices.call(state), groupKinds: ['expense', 'income'], groupLabels: {},
+ }, 'power')
+ assert.deepEqual(reportMatches.map(row => [row.label, !!row.contextOnly, !!row.child]), [
+  ['Home', true, false], ['Power', false, true],
+ ], 'A report search shows the unavailable parent once as a caption above the selectable child')
+
  let stopped = 0
  const escape = { preventDefault() {}, stopPropagation() { stopped++ } }
  state.onEscape(escape); state.onEscapeKeyup(escape)

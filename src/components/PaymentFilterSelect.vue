@@ -17,9 +17,13 @@
 				<template #icon><ArrowLeftIcon :size="20" /></template>{{ label }}
 			</NcButton>
 			<slot name="options">
+				<NcInputField v-if="searchable" v-model="query" type="search" class="cobudget-native-field"
+					:label="$texts.filters.search()" />
 				<div class="filter-choice-options" :class="{ 'filter-choice-options--groups': useSwitches }" :aria-label="label" role="group">
-					<template v-for="(option, index) in displayOptions" :key="useSwitches ? option.value : index">
-						<template v-if="option.groupSwitch">
+					<template v-for="option in displayOptions" :key="option.value">
+						<h4 v-if="option.heading" class="filter-choice-heading">{{ option.heading }}</h4>
+						<p v-if="option.contextOnly" class="filter-choice-parent">{{ option.label }}</p>
+						<template v-else-if="option.groupSwitch">
 							<NcFormBoxSwitch :model-value="groupSelection.includes(option.value)"
 								:disabled="groupSelection.length === 1 && groupSelection.includes(option.value)"
 								@update:model-value="toggleGroupedOption(option)">
@@ -39,7 +43,6 @@
 							</NcButton>
 						</template>
 						<template v-else>
-							<h4 v-if="option.heading" class="filter-choice-heading">{{ option.heading }}</h4>
 							<component :is="useSwitches ? 'NcFormBoxSwitch' : 'NcCheckboxRadioSwitch'" v-if="multiple"
 								:class="useSwitches ? 'filter-choice-group-switch' : 'filter-choice-checkbox'"
 								:type="useSwitches ? undefined : 'checkbox'" :data-filter-kind="useSwitches ? option.type : undefined"
@@ -69,6 +72,7 @@
 							</NcButton>
 						</template>
 					</template>
+					<p v-if="searchable && query.trim() && !displayOptions.length" role="status">{{ $texts.entry.noMatchingEntries() }}</p>
 				</div>
 			</slot>
 			<slot />
@@ -77,6 +81,7 @@
 </template>
 
 <script>
+import NcInputField from '@nextcloud/vue/components/NcInputField'
 import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 import NcCheckboxRadioSwitch from '@nextcloud/vue/components/NcCheckboxRadioSwitch'
@@ -89,7 +94,7 @@ import AreaIcon from './AreaIcon.vue'
 
 export default {
 	name: 'PaymentFilterSelect',
-	components: { NcFormBoxSwitch, ChevronDownIcon, NcCheckboxRadioSwitch, NcButton, ArrowLeftIcon, ChevronRightIcon, CheckIcon, CategoryIcon, AreaIcon },
+	components: { NcInputField, NcFormBoxSwitch, ChevronDownIcon, NcCheckboxRadioSwitch, NcButton, ArrowLeftIcon, ChevronRightIcon, CheckIcon, CategoryIcon, AreaIcon },
 	props: {
 		modelValue: { type: [String, Number, Boolean, Array], default: null },
 		multiple: { type: Boolean, default: false },
@@ -99,6 +104,7 @@ export default {
 		open: { type: Boolean, default: false },
 		triggerIcon: { type: Object, default: null },
 		fixedLabel: Boolean,
+		searchable: Boolean,
 		nativeSwitches: Boolean,
 		flatSwitches: Boolean,
 		groupKinds: { type: Array, default: () => [] },
@@ -107,11 +113,12 @@ export default {
 		showBack: { type: Boolean, default: true },
 	},
 	emits: ['update:modelValue', 'update:open'],
-	data() { return { consumedEscape: false, expandedKinds: [] } },
+	data() { return { query: '', consumedEscape: false, expandedKinds: [] } },
 	watch: {
 		open: {
 			immediate: true,
 			handler(open) {
+				this.query = ''
 				if (open) this.expandedKinds = this.groupKinds.filter(kind => this.groupOptions(kind)
 					.some(option => this.modelValue.includes(option.value)))
 			},
@@ -132,6 +139,8 @@ export default {
 			return this.modelValue.length ? this.modelValue : [0, ...this.groupKinds]
 		},
 		displayOptions() {
+			const query = this.searchable && this.query.trim().toLowerCase()
+			if (query) return this.lookupMatches(query)
 			if (this.flatSwitches) return this.options.filter(option => option.value !== null)
 			if (!this.groupKinds.length) return this.options
 			return [
@@ -175,6 +184,33 @@ export default {
 			this.consumedEscape = false
 			event.preventDefault()
 			event.stopPropagation()
+		},
+		lookupMatches(query) {
+			const byId = new Map(this.options.filter(option => option.value > 0).map(option => [option.value, option]))
+			const groups = new Map()
+			for (const option of this.options) {
+				if (option.value === null) continue
+				const parent = byId.get(option.parentId)
+				if (![option.label, option.lookupNumber, parent?.label || option.context]
+					.some(text => String(text ?? '').toLowerCase().includes(query))) continue
+				const rootId = option.parentId || option.value
+				if (!groups.has(rootId)) {
+					const context = option.parentId && option.context
+						? { value: `parent-${rootId}`, label: option.context, type: option.type, contextOnly: true }
+						: null
+					const root = parent || context
+					groups.set(rootId, root ? [root] : [])
+				}
+				const rows = groups.get(rootId)
+				if (option.parentId) rows.push({ ...option, child: Boolean(parent || option.context), context: '' })
+				else if (!rows.length) rows.push(option)
+			}
+			let previousType
+			return [...groups.values()].flat().map(option => {
+				const heading = option.type && option.type !== previousType ? option.typeLabel || this.groupLabels[option.type] : ''
+				previousType = option.type
+				return { ...option, heading, groupSwitch: option.value === 0 && this.groupKinds.length > 0 }
+			})
 		},
 		groupOptions(kind) {
 			return this.options.filter(option => option.type === kind).map(option => ({ ...option, heading: '', typeLabel: '' }))
@@ -250,6 +286,7 @@ export default {
 .filter-choice-content > :not(.filter-choice-name) { flex-shrink: 0; }
 .filter-choice-content :deep(.category-icon) { margin: 0; }
 .filter-choice-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.filter-choice-parent { margin: 4px 8px; }
 .filter-choice-name small { display: block; color: var(--color-text-maxcontrast); font-size: 12px; }
 .filter-choice-back { margin-bottom: 8px; }
 .filter-choice-options { max-height: min(440px, calc(100dvh - 200px)); overflow-y: auto; padding: 4px; margin-inline: -4px; }

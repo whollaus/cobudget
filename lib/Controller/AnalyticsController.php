@@ -185,12 +185,15 @@ class AnalyticsController extends Controller {
 			'c.parent_category_id AS category_parent_id',
 			'parent_category.name AS category_parent_name',
 			'p.name AS payment_partner_name',
+			'p.parent_payment_partner_id AS payment_partner_parent_id',
+			'parent_partner.name AS payment_partner_parent_name',
 			'pr.name AS project_name'
 		)
 			->from('cobudget_entries', 'e')
 			->leftJoin('e', 'cobudget_categories', 'c', $qb->expr()->eq('e.category_id', 'c.id'))
 			->leftJoin('c', 'cobudget_categories', 'parent_category', $qb->expr()->eq('c.parent_category_id', 'parent_category.id'))
 			->leftJoin('e', 'cobudget_payment_partners', 'p', $qb->expr()->eq('e.payment_partner_id', 'p.id'))
+			->leftJoin('p', 'cobudget_payment_partners', 'parent_partner', $qb->expr()->eq('p.parent_payment_partner_id', 'parent_partner.id'))
 			->leftJoin('e', 'cobudget_projects', 'pr', $qb->expr()->eq('e.project_id', 'pr.id'))
 			->where($qb->expr()->lte('e.date', $qb->createNamedParameter(time(), \PDO::PARAM_INT)))
 			->andWhere($qb->expr()->eq('e.entry_kind', $qb->createNamedParameter('personal')))
@@ -503,6 +506,10 @@ class AnalyticsController extends Controller {
 			: (int)$row['category_parent_id'];
 		$paymentPartnerName = trim((string)($row['payment_partner_name'] ?? ''));
 		$paymentPartnerId = empty($row['payment_partner_id']) || $paymentPartnerName === '' ? null : (int)$row['payment_partner_id'];
+		$paymentPartnerParentName = trim((string)($row['payment_partner_parent_name'] ?? ''));
+		$paymentPartnerParentId = empty($row['payment_partner_parent_id']) || $paymentPartnerParentName === ''
+			? null
+			: (int)$row['payment_partner_parent_id'];
 		$projectName = trim((string)($row['project_name'] ?? ''));
 		$projectId = empty($row['project_id']) || $projectName === '' ? null : (int)$row['project_id'];
 
@@ -523,6 +530,8 @@ class AnalyticsController extends Controller {
 			'categoryParentName' => $categoryParentName,
 			'paymentPartnerId' => $paymentPartnerId,
 			'paymentPartnerName' => $paymentPartnerName,
+			'paymentPartnerParentId' => $paymentPartnerParentId,
+			'paymentPartnerParentName' => $paymentPartnerParentName,
 			'projectId' => $projectId,
 			'projectName' => $projectId === null ? $this->l10n->t('Personal') : $projectName,
 			'tags' => $this->entryTags($row),
@@ -1189,14 +1198,14 @@ class AnalyticsController extends Controller {
 					continue;
 				}
 
-				$categoryEntries = $this->filterBreakdownEntries($entries, $type, 'categoryId', 'categoryName', $this->l10n->t('No category'), $key);
+				$categoryEntries = $this->filterBreakdownEntries($entries, $type, 'categoryId', 'categoryName', $key);
 				if ($categoryEntries === []) {
 					continue;
 				}
 
-				$comparisonCategoryEntries = $this->filterBreakdownEntries($comparisonEntries, $type, 'categoryId', 'categoryName', $this->l10n->t('No category'), $key);
-				$directionRecentCategoryEntries = $this->filterBreakdownEntries($directionRecentEntries, $type, 'categoryId', 'categoryName', $this->l10n->t('No category'), $key);
-				$directionBaselineCategoryEntries = $this->filterBreakdownEntries($directionBaselineEntries, $type, 'categoryId', 'categoryName', $this->l10n->t('No category'), $key);
+				$comparisonCategoryEntries = $this->filterBreakdownEntries($comparisonEntries, $type, 'categoryId', 'categoryName', $key);
+				$directionRecentCategoryEntries = $this->filterBreakdownEntries($directionRecentEntries, $type, 'categoryId', 'categoryName', $key);
+				$directionBaselineCategoryEntries = $this->filterBreakdownEntries($directionBaselineEntries, $type, 'categoryId', 'categoryName', $key);
 
 				$result[$type][$key] = [
 					'id' => $category['id'] ?? null,
@@ -1230,19 +1239,21 @@ class AnalyticsController extends Controller {
 					continue;
 				}
 
-				$paymentPartnerEntries = $this->filterBreakdownEntries($entries, $type, 'paymentPartnerId', 'paymentPartnerName', $this->l10n->t('No payment partner'), $key);
+				$paymentPartnerEntries = $this->filterBreakdownEntries($entries, $type, 'paymentPartnerId', 'paymentPartnerName', $key);
 				if ($paymentPartnerEntries === []) {
 					continue;
 				}
 
-				$comparisonPaymentPartnerEntries = $this->filterBreakdownEntries($comparisonEntries, $type, 'paymentPartnerId', 'paymentPartnerName', $this->l10n->t('No payment partner'), $key);
-				$directionRecentPaymentPartnerEntries = $this->filterBreakdownEntries($directionRecentEntries, $type, 'paymentPartnerId', 'paymentPartnerName', $this->l10n->t('No payment partner'), $key);
-				$directionBaselinePaymentPartnerEntries = $this->filterBreakdownEntries($directionBaselineEntries, $type, 'paymentPartnerId', 'paymentPartnerName', $this->l10n->t('No payment partner'), $key);
+				$comparisonPaymentPartnerEntries = $this->filterBreakdownEntries($comparisonEntries, $type, 'paymentPartnerId', 'paymentPartnerName', $key);
+				$directionRecentPaymentPartnerEntries = $this->filterBreakdownEntries($directionRecentEntries, $type, 'paymentPartnerId', 'paymentPartnerName', $key);
+				$directionBaselinePaymentPartnerEntries = $this->filterBreakdownEntries($directionBaselineEntries, $type, 'paymentPartnerId', 'paymentPartnerName', $key);
 
 				$result[$type][$key] = [
 					'id' => $paymentPartner['id'] ?? null,
 					'key' => $key,
 					'label' => (string)($paymentPartner['name'] ?? $this->l10n->t('Payment partner')),
+					'rowType' => (string)($paymentPartner['rowType'] ?? ''),
+					'parentName' => (string)($paymentPartner['parentName'] ?? ''),
 					'series' => $this->buildSeries($paymentPartnerEntries, $period),
 					'categories' => $this->buildBreakdown($paymentPartnerEntries, 'categoryId', 'categoryName', $this->l10n->t('No category'), $type, $comparisonPaymentPartnerEntries, $directionRecentPaymentPartnerEntries, $directionBaselinePaymentPartnerEntries),
 					'tags' => $this->buildTagBreakdown($paymentPartnerEntries, $type, $comparisonPaymentPartnerEntries, $directionRecentPaymentPartnerEntries, $directionBaselinePaymentPartnerEntries),
@@ -1348,14 +1359,14 @@ class AnalyticsController extends Controller {
 					continue;
 				}
 
-				$projectEntries = $this->filterBreakdownEntries($entries, $type, 'projectId', 'projectName', $this->l10n->t('Personal'), $key);
+				$projectEntries = $this->filterBreakdownEntries($entries, $type, 'projectId', 'projectName', $key);
 				if ($projectEntries === []) {
 					continue;
 				}
 
-				$comparisonProjectEntries = $this->filterBreakdownEntries($comparisonEntries, $type, 'projectId', 'projectName', $this->l10n->t('Personal'), $key);
-				$directionRecentProjectEntries = $this->filterBreakdownEntries($directionRecentEntries, $type, 'projectId', 'projectName', $this->l10n->t('Personal'), $key);
-				$directionBaselineProjectEntries = $this->filterBreakdownEntries($directionBaselineEntries, $type, 'projectId', 'projectName', $this->l10n->t('Personal'), $key);
+				$comparisonProjectEntries = $this->filterBreakdownEntries($comparisonEntries, $type, 'projectId', 'projectName', $key);
+				$directionRecentProjectEntries = $this->filterBreakdownEntries($directionRecentEntries, $type, 'projectId', 'projectName', $key);
+				$directionBaselineProjectEntries = $this->filterBreakdownEntries($directionBaselineEntries, $type, 'projectId', 'projectName', $key);
 
 				$result[$type][$key] = [
 					'id' => $project['id'] ?? null,
@@ -1491,12 +1502,17 @@ class AnalyticsController extends Controller {
 	}
 
 	private function buildBreakdown(array $entries, string $idKey, string $nameKey, string $fallbackName, string $type, array $comparisonEntries = [], array $directionRecentEntries = [], array $directionBaselineEntries = []): array {
-		if ($idKey === 'categoryId') {
-			$rows = $this->buildCategoryBreakdownRows($entries, $fallbackName, $type);
-			$comparisonRows = $this->buildCategoryBreakdownRows($comparisonEntries, $fallbackName, $type);
-			$directionRecentRows = $this->buildCategoryBreakdownRows($directionRecentEntries, $fallbackName, $type);
-			$directionBaselineRows = $this->buildCategoryBreakdownRows($directionBaselineEntries, $fallbackName, $type);
-			return $this->withBreakdownTrends($rows, $comparisonRows, $directionRecentRows, $directionBaselineRows, $type);
+		if ($idKey === 'categoryId' || $idKey === 'paymentPartnerId') {
+			$dimension = $idKey === 'categoryId' ? 'category' : 'paymentPartner';
+			$rows = $this->buildHierarchicalBreakdownRows($entries, $dimension, $fallbackName, $type);
+			$comparisonRows = $this->buildHierarchicalBreakdownRows($comparisonEntries, $dimension, $fallbackName, $type);
+			$directionRecentRows = $this->buildHierarchicalBreakdownRows($directionRecentEntries, $dimension, $fallbackName, $type);
+			$directionBaselineRows = $this->buildHierarchicalBreakdownRows($directionBaselineEntries, $dimension, $fallbackName, $type);
+			$rows = $this->withBreakdownTrends($rows, $comparisonRows, $directionRecentRows, $directionBaselineRows, $type);
+			if ($dimension === 'paymentPartner' && !in_array('payment-partner-child', array_column($rows, 'rowType'), true)) {
+				return $this->withRestBucket($rows, 8);
+			}
+			return $rows;
 		}
 
 		$rows = $this->buildBreakdownRows($entries, $idKey, $nameKey, $fallbackName, $type);
@@ -1508,7 +1524,9 @@ class AnalyticsController extends Controller {
 		return $this->withRestBucket($rows, 8);
 	}
 
-	private function buildCategoryBreakdownRows(array $entries, string $fallbackName, string $type): array {
+	private function buildHierarchicalBreakdownRows(array $entries, string $dimension, string $fallbackName, string $type): array {
+		$rowType = $dimension === 'category' ? 'category' : 'payment-partner';
+		$childrenFlag = $dimension === 'category' ? 'hasSubcategories' : 'hasSubpartners';
 		$directRows = [];
 		$groups = [];
 
@@ -1517,65 +1535,35 @@ class AnalyticsController extends Controller {
 				continue;
 			}
 
-			$categoryName = trim((string)($entry['categoryName'] ?? ''));
-			if ($categoryName === '') {
-				$key = 'none';
-				if (!isset($directRows[$key])) {
-					$directRows[$key] = [
-						'id' => null,
-						'key' => $key,
-						'name' => $fallbackName,
-						'amountCents' => 0,
-						'count' => 0,
-						'rowType' => 'category-main',
-						'parentId' => null,
-						'parentName' => '',
-						'hasSubcategories' => false,
-					];
-				}
-				$directRows[$key]['amountCents'] += (int)($entry['personalCents'] ?? 0);
-				$directRows[$key]['count']++;
-				$groups[$key] = [
-					'key' => $key,
-					'name' => $fallbackName,
-					'mainKey' => $key,
-					'childKeys' => [],
-				];
-				continue;
-			}
+			$name = trim((string)($entry[$dimension . 'Name'] ?? ''));
+			$parentName = trim((string)($entry[$dimension . 'ParentName'] ?? ''));
+			$parentId = (int)($entry[$dimension . 'ParentId'] ?? 0);
+			$isChild = $name !== '' && $parentId > 0 && $parentName !== '';
+			$groupName = $isChild ? $parentName : $name;
+			$mainKey = $this->hierarchyMainKey($dimension, $groupName);
+			$key = $isChild ? $this->hierarchyChildKey($dimension, $parentName, $name) : $mainKey;
 
-			$parentName = trim((string)($entry['categoryParentName'] ?? ''));
-			$parentId = empty($entry['categoryParentId']) ? null : (int)$entry['categoryParentId'];
-			$isChild = $parentId !== null && $parentName !== '';
-			$groupName = $isChild ? $parentName : $categoryName;
-			$groupKey = $this->categoryGroupKey($groupName);
-			$mainKey = $this->categoryMainKey($groupName);
-			$key = $isChild
-				? $this->categoryChildKey($parentName, $categoryName)
-				: $mainKey;
-
-			if (!isset($groups[$groupKey])) {
-				$groups[$groupKey] = [
-					'key' => $groupKey,
-					'name' => $groupName,
+			if (!isset($groups[$mainKey])) {
+				$groups[$mainKey] = [
+					'name' => $groupName !== '' ? $groupName : $fallbackName,
 					'mainKey' => $mainKey,
 					'childKeys' => [],
 				];
 			}
-			if ($isChild && !in_array($key, $groups[$groupKey]['childKeys'], true)) {
-				$groups[$groupKey]['childKeys'][] = $key;
+			if ($isChild) {
+				$groups[$mainKey]['childKeys'][$key] = $key;
 			}
 			if (!isset($directRows[$key])) {
 				$directRows[$key] = [
-					'id' => $entry['categoryId'] ?? null,
+					'id' => $name === '' ? null : ($entry[$dimension . 'Id'] ?? null),
 					'key' => $key,
-					'name' => $categoryName,
+					'name' => $name !== '' ? $name : $fallbackName,
 					'amountCents' => 0,
 					'count' => 0,
-					'rowType' => $isChild ? 'category-child' : 'category-main',
+					'rowType' => $rowType . ($isChild ? '-child' : '-main'),
 					'parentId' => $isChild ? $parentId : null,
 					'parentName' => $isChild ? $parentName : '',
-					'hasSubcategories' => false,
+					$childrenFlag => false,
 				];
 			}
 			$directRows[$key]['amountCents'] += (int)($entry['personalCents'] ?? 0);
@@ -1588,24 +1576,18 @@ class AnalyticsController extends Controller {
 					'name' => $parentName,
 					'amountCents' => 0,
 					'count' => 0,
-					'rowType' => 'category-main',
+					'rowType' => $rowType . '-main',
 					'parentId' => null,
 					'parentName' => '',
-					'hasSubcategories' => true,
+					$childrenFlag => true,
 				];
 			}
 		}
 
 		foreach ($groups as &$group) {
 			$mainKey = (string)$group['mainKey'];
-			$childKeys = array_values(array_filter(
-				$group['childKeys'],
-				static fn(string $key): bool => isset($directRows[$key])
-			));
-			$group['childKeys'] = $childKeys;
-			if (isset($directRows[$mainKey]) && $childKeys !== []) {
-				$directRows[$mainKey]['hasSubcategories'] = true;
-			}
+			$childKeys = $group['childKeys'];
+			$directRows[$mainKey][$childrenFlag] = $childKeys !== [];
 			$group['amountCents'] = (int)($directRows[$mainKey]['amountCents'] ?? 0);
 			$group['count'] = (int)($directRows[$mainKey]['count'] ?? 0);
 			foreach ($childKeys as $childKey) {
@@ -1625,9 +1607,7 @@ class AnalyticsController extends Controller {
 		$rows = [];
 		foreach ($groups as $group) {
 			$mainKey = (string)$group['mainKey'];
-			if (isset($directRows[$mainKey])) {
-				$rows[] = $directRows[$mainKey];
-			}
+			$rows[] = $directRows[$mainKey];
 
 			$children = array_values(array_map(
 				static fn(string $key): array => $directRows[$key],
@@ -1642,17 +1622,16 @@ class AnalyticsController extends Controller {
 			array_push($rows, ...$children);
 
 			if ($children !== []) {
-				$mainRow = $directRows[$mainKey] ?? null;
 				$rows[] = [
-					'id' => is_array($mainRow) ? ($mainRow['id'] ?? null) : null,
-					'key' => $this->categoryTotalKey((string)$group['name']),
+					'id' => $directRows[$mainKey]['id'],
+					'key' => $rowType . ':total:' . $this->normalizeBreakdownName((string)$group['name']),
 					'name' => (string)$group['name'],
 					'amountCents' => (int)$group['amountCents'],
 					'count' => (int)$group['count'],
-					'rowType' => 'category-total',
+					'rowType' => $rowType . '-total',
 					'parentId' => null,
 					'parentName' => '',
-					'hasSubcategories' => true,
+					$childrenFlag => true,
 				];
 			}
 		}
@@ -1672,7 +1651,7 @@ class AnalyticsController extends Controller {
 				$name = $fallbackName;
 				$id = null;
 			}
-			$key = $this->breakdownEntryKey($entry, $idKey, $nameKey, $fallbackName);
+			$key = $this->breakdownEntryKey($entry, $idKey, $nameKey);
 			if (!isset($rows[$key])) {
 				$rows[$key] = [
 					'id' => $id,
@@ -1698,82 +1677,59 @@ class AnalyticsController extends Controller {
 		return $rows;
 	}
 
-	private function filterBreakdownEntries(array $entries, string $type, string $idKey, string $nameKey, string $fallbackName, string $key): array {
-		if ($idKey === 'categoryId') {
-			return array_values(array_filter($entries, function(array $entry) use ($type, $fallbackName, $key): bool {
-				if (($entry['type'] ?? '') !== $type) {
+	private function filterBreakdownEntries(array $entries, string $type, string $idKey, string $nameKey, string $key): array {
+		$dimension = match ($idKey) {
+			'categoryId' => 'category',
+			'paymentPartnerId' => 'paymentPartner',
+			default => null,
+		};
+		$totalPrefix = $dimension === 'category' ? 'category:total:' : 'payment-partner:total:';
+		return array_values(array_filter($entries, function(array $entry) use ($type, $idKey, $nameKey, $key, $dimension, $totalPrefix): bool {
+			if (($entry['type'] ?? '') !== $type) {
+				return false;
+			}
+			if ($dimension !== null && str_starts_with($key, $totalPrefix)) {
+				$name = trim((string)($entry[$nameKey] ?? ''));
+				if ($name === '') {
 					return false;
 				}
-				if (str_starts_with($key, 'category:total:')) {
-					return $this->categoryTotalKey($this->categoryEntryGroupName($entry, $fallbackName)) === $key;
-				}
-
-				return $this->categoryEntryKey($entry, $fallbackName) === $key;
-			}));
-		}
-
-		return array_values(array_filter($entries, function(array $entry) use ($type, $idKey, $nameKey, $fallbackName, $key): bool {
-			return ($entry['type'] ?? '') === $type
-				&& $this->breakdownEntryKey($entry, $idKey, $nameKey, $fallbackName) === $key;
+				$parentName = trim((string)($entry[$dimension . 'ParentName'] ?? ''));
+				$groupName = !empty($entry[$dimension . 'ParentId']) && $parentName !== '' ? $parentName : $name;
+				return $totalPrefix . $this->normalizeBreakdownName($groupName) === $key;
+			}
+			return $this->breakdownEntryKey($entry, $idKey, $nameKey) === $key;
 		}));
 	}
 
-	private function breakdownEntryKey(array $entry, string $idKey, string $nameKey, string $fallbackName): string {
-		if ($idKey === 'categoryId') {
-			return $this->categoryEntryKey($entry, $fallbackName);
-		}
-
+	private function breakdownEntryKey(array $entry, string $idKey, string $nameKey): string {
 		$name = trim((string)($entry[$nameKey] ?? ''));
 		if ($name === '') {
 			return 'none';
 		}
-
-		if ($this->breakdownUsesNameKey($idKey)) {
-			return 'name:' . $this->normalizeBreakdownName($name);
+		if ($idKey === 'categoryId' || $idKey === 'paymentPartnerId') {
+			$dimension = $idKey === 'categoryId' ? 'category' : 'paymentPartner';
+			$parentName = trim((string)($entry[$dimension . 'ParentName'] ?? ''));
+			return !empty($entry[$dimension . 'ParentId']) && $parentName !== ''
+				? $this->hierarchyChildKey($dimension, $parentName, $name)
+				: $this->hierarchyMainKey($dimension, $name);
 		}
-
 		return $this->breakdownKey($entry[$idKey] ?? null);
 	}
 
-	private function breakdownUsesNameKey(string $idKey): bool {
-		return $idKey === 'paymentPartnerId';
-	}
-
-	private function categoryEntryKey(array $entry, string $fallbackName): string {
-		$name = trim((string)($entry['categoryName'] ?? ''));
+	private function hierarchyMainKey(string $dimension, string $name): string {
 		if ($name === '') {
 			return 'none';
 		}
-		$parentName = trim((string)($entry['categoryParentName'] ?? ''));
-		$parentId = empty($entry['categoryParentId']) ? null : (int)$entry['categoryParentId'];
-		return $parentId !== null && $parentName !== ''
-			? $this->categoryChildKey($parentName, $name)
-			: $this->categoryMainKey($name);
+		$prefix = $dimension === 'category' ? 'category:main:' : 'name:';
+		return $prefix . $this->normalizeBreakdownName($name);
 	}
 
-	private function categoryEntryGroupName(array $entry, string $fallbackName): string {
-		$name = trim((string)($entry['categoryName'] ?? ''));
-		if ($name === '') {
-			return $fallbackName;
-		}
-		$parentName = trim((string)($entry['categoryParentName'] ?? ''));
-		return !empty($entry['categoryParentId']) && $parentName !== '' ? $parentName : $name;
-	}
-
-	private function categoryGroupKey(string $name): string {
-		return 'category:group:' . $this->normalizeBreakdownName($name);
-	}
-
-	private function categoryMainKey(string $name): string {
-		return 'category:main:' . $this->normalizeBreakdownName($name);
-	}
-
-	private function categoryChildKey(string $parentName, string $name): string {
-		return 'category:child:' . $this->normalizeBreakdownName($parentName) . ':' . $this->normalizeBreakdownName($name);
-	}
-
-	private function categoryTotalKey(string $name): string {
-		return 'category:total:' . $this->normalizeBreakdownName($name);
+	private function hierarchyChildKey(string $dimension, string $parentName, string $name): string {
+		$parent = $this->normalizeBreakdownName($parentName);
+		$child = $this->normalizeBreakdownName($name);
+		return $dimension === 'category'
+			? 'category:child:' . $parent . ':' . $child
+			: 'payment-partner:child:' . rawurlencode($parent) . ':' . rawurlencode($child);
 	}
 
 	private function normalizeBreakdownName(string $name): string {
@@ -1823,6 +1779,10 @@ class AnalyticsController extends Controller {
 				continue;
 			}
 			$amounts[$key] = (int)($row['amountCents'] ?? 0);
+			// A group can have only direct bookings during a comparison window.
+			if (($row['rowType'] ?? '') === 'payment-partner-main' && empty($row['hasSubpartners']) && $key !== 'none') {
+				$amounts['payment-partner:total:' . $this->normalizeBreakdownName($row['name'])] = $amounts[$key];
+			}
 		}
 
 		return $amounts;

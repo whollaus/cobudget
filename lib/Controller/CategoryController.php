@@ -361,7 +361,7 @@ class CategoryController extends Controller {
 	}
 
 	#[NoAdminRequired]
-	public function index(?int $projectId = null): DataResponse {
+	public function index(?int $projectId = null, bool $includeLabelUsage = false): DataResponse {
 		try {
 			if ($error = $this->authErrorResponse()) {
 				return $error;
@@ -407,7 +407,7 @@ class CategoryController extends Controller {
 				return !in_array((int)$cat['id'], $hiddenIds, true);
 			});
 
-			$categories = $this->addRecentUsageCounts(array_values($filtered), 'category_id', $workspaceId);
+			$categories = $this->addRecentUsageCounts(array_values($filtered), 'category_id', $this->getWorkspaceId(), $includeLabelUsage);
 			return new DataResponse($this->attachCategoryHierarchy($categories));
 		} catch (\Exception $e) {
 			return $this->loggedErrorResponse($e);

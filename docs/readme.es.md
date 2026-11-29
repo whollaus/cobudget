@@ -16,8 +16,9 @@ que registras.
 
 ## Funciones
 
-- **Pagos:** ingresos y gastos con categorías, destinatarios de pagos,
-  etiquetas y tags.
+- **Pagos:** ingresos y gastos con categorías y destinatarios de pago de dos niveles,
+  etiquetas y tags. Las etiquetas seleccionadas dan prioridad a las categorías y los destinatarios de pago correspondientes.
+  Al buscar subcategorías o destinatarios secundarios en los filtros de pagos e informes, la entrada principal aparece justo encima de los resultados.
 - **Planificación:** pagos recurrentes, objetivos de presupuesto, informes,
   comparaciones y previsiones.
 - **Áreas compartidas:** indica quién pagó, elige el reparto y liquida los saldos

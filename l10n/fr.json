@@ -1,5 +1,13 @@
 {
 	"translations": {
+    "A payment partner with children cannot become a child.": "Un tiers ayant des sous-tiers ne peut pas être rattaché à un autre tiers.",
+    "Payment partner has children and cannot be deleted.": "Ce tiers a des sous-tiers et ne peut pas être supprimé.",
+    "The parent payment partner is no longer available. Reload the table.": "Le tiers parent n’est plus disponible. Rechargez le tableau.",
+    "Parent payment partner (optional)": "Tiers parent (facultatif)",
+    "No parent partner": "Aucun tiers parent",
+    "A payment partner cannot be its own parent.": "Un tiers ne peut pas être son propre parent.",
+    "Parent payment partner not found or not available in this context.": "Le tiers parent est introuvable ou indisponible dans ce contexte.",
+    "Only a top-level payment partner of the same type can be selected as parent.": "Seul un tiers de premier niveau du même type peut être sélectionné comme parent.",
     "CoBudget update available": "Mise à jour de CoBudget disponible",
     "Version {version} is available.": "La version {version} est disponible.",
     "Reload now": "Recharger maintenant",
@@ -465,6 +473,7 @@
     "Delete": "Supprimer",
     "Download": "Télécharger",
     "Global": "Global",
+    "Main payment partner": "Tiers principal",
     "Main category": "Catégorie principale",
     "Subcategory": "Sous-catégorie",
     "Parent category (optional)": "Catégorie parente (facultatif)",

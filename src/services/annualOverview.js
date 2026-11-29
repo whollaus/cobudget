@@ -494,9 +494,9 @@ export function annualPaymentRoute(selection, period = null, type = 'all', row =
 	if (row && value.grouping === 'labelsAndTags') {
 		if (row.kind === 'hashtag') query.hashtagId = String(row.filter)
 		else if (row.kind === 'label') query.tags = String(row.filter)
-	} else if (row?.reportKey) {
+	} else if (row?.reportKey || (value.grouping === 'paymentPartners' && row?.children?.length)) {
 		const filters = value.reportFilters ? JSON.parse(value.reportFilters) : []
-		query.reportFilters = JSON.stringify([...filters, { dimension: value.grouping, id: row.reportKey, direct: Boolean(row.direct) }])
+		query.reportFilters = JSON.stringify([...filters, { dimension: value.grouping, id: row.reportKey || String(row.id), direct: Boolean(row.direct) }])
 	} else if (row) {
 		query[value.grouping === 'categories' ? 'categoryId' : 'paymentPartnerId'] = String(row.id)
 		if (value.grouping === 'categories' && row.children?.length) query.includeSubcategories = 'true'

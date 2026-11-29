@@ -353,7 +353,33 @@ trait WorkspaceAwareTrait {
 		return $items;
 	}
 
-	protected function addRecentUsageCounts(array $items, string $referenceColumn, int $workspaceId): array {
+	/** Resolve parent display values only from the caller's authorized catalog. */
+	protected function attachPaymentPartnerHierarchy(array $partners, bool $admin = false): array {
+		$byId = array_column($partners, null, 'id');
+		$parents = array_flip(array_filter(array_column($partners, 'parent_payment_partner_id')));
+		if ($admin && $partners !== []) {
+			// A global parent can also have local children outside the admin catalog.
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('child.parent_payment_partner_id')->from('cobudget_payment_partners', 'child')
+				->innerJoin('child', 'cobudget_payment_partners', 'parent', $qb->expr()->eq('child.parent_payment_partner_id', 'parent.id'))
+				->where($qb->expr()->eq('parent.is_global', $qb->createNamedParameter(true, \PDO::PARAM_BOOL)))
+				->groupBy('child.parent_payment_partner_id');
+			$result = $qb->executeQuery();
+			$parents = array_flip($result->fetchAll(\PDO::FETCH_COLUMN));
+			$result->closeCursor();
+		}
+		foreach ($partners as &$partner) {
+			$parentId = (int)($partner['parent_payment_partner_id'] ?? 0);
+			$parent = $byId[$parentId] ?? null;
+			$partner['parent_payment_partner_id'] = $parentId ?: null;
+			$partner['parent_name'] = $parent['name'] ?? null;
+			$partner['parent_number'] = $parent['number'] ?? null;
+			$partner['has_children'] = isset($parents[$partner['id']]);
+		}
+		return $partners;
+	}
+
+	protected function addRecentUsageCounts(array $items, string $referenceColumn, int $workspaceId, bool $includeLabelUsage = false): array {
 		if ($items === [] || !in_array($referenceColumn, ['category_id', 'payment_partner_id'], true) || empty($this->userId)) {
 			return array_map(static function(array $item): array {
 				$item['recent_usage_count'] = 0;
@@ -361,36 +387,86 @@ trait WorkspaceAwareTrait {
 			}, $items);
 		}
 
-		$since = strtotime('-6 months');
-		if ($since === false) {
-			$since = time() - (183 * 86400);
-		}
+		$now = new \DateTimeImmutable();
+		$recentSince = $now->modify('-6 months')->getTimestamp();
+		$historySince = $includeLabelUsage ? $now->modify('-13 months')->getTimestamp() : $recentSince;
 
 		$qb = $this->db->getQueryBuilder();
-		$qb->select($referenceColumn)
-			->addSelect($qb->createFunction('COUNT(*) AS recent_usage_count'))
-			->from('cobudget_entries')
-			->where($qb->expr()->isNotNull($referenceColumn))
-			->andWhere($qb->expr()->eq('entry_kind', $qb->createNamedParameter('personal')))
-			->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($this->userId)))
-			->andWhere($qb->expr()->eq('workspace_id', $qb->createNamedParameter($workspaceId, \PDO::PARAM_INT)))
-			->andWhere($qb->expr()->gte('date', $qb->createNamedParameter($since, \PDO::PARAM_INT)))
-			->andWhere($qb->expr()->lte('date', $qb->createNamedParameter(time(), \PDO::PARAM_INT)))
-			->groupBy($referenceColumn);
+		$reference = 'e.' . $referenceColumn;
+		$qb->select($reference)
+			->addSelect($qb->createFunction('COUNT(*) AS usage_count'))
+			->from('cobudget_entries', 'e')
+			->where($qb->expr()->isNotNull($reference))
+			->andWhere($qb->expr()->eq('e.entry_kind', $qb->createNamedParameter('personal')))
+			->andWhere($qb->expr()->eq('e.user_id', $qb->createNamedParameter($this->userId)))
+			->andWhere($qb->expr()->eq('e.workspace_id', $qb->createNamedParameter($workspaceId, \PDO::PARAM_INT)))
+			->andWhere($qb->expr()->gte('e.date', $qb->createNamedParameter($historySince, \PDO::PARAM_INT)))
+			->andWhere($qb->expr()->lte('e.date', $qb->createNamedParameter($now->getTimestamp(), \PDO::PARAM_INT)))
+			->groupBy($reference);
 
-		$result = $qb->executeQuery();
-		$rows = $result->fetchAll();
-		$result->closeCursor();
-
-		$counts = [];
-		foreach ($rows as $row) {
-			$counts[(int)$row[$referenceColumn]] = (int)($row['recent_usage_count'] ?? 0);
+		$labelFields = [
+			'isImportant' => 'is_important', 'needsReview' => 'needs_review',
+			'isFixedCost' => 'is_fixed_cost', 'isChildRelated' => 'is_child_related',
+			'isSubscription' => 'is_subscription', 'isTaxRelevant' => 'is_tax_relevant',
+			'isInsurance' => 'is_insurance',
+		];
+		if ($includeLabelUsage) {
+			// Keep the ordinary six-month ranking available when labels are toggled in the editor.
+			$recentDate = $qb->expr()->gte('e.date', $qb->createNamedParameter($recentSince, \PDO::PARAM_INT));
+			$qb->addSelect($qb->createFunction('COUNT(CASE WHEN ' . $recentDate . ' THEN 1 END) AS recent_usage_count'));
+			// A personal share has its own labels, but the shared source owns the series.
+			$qb->leftJoin('e', 'cobudget_entries', 'source', $qb->expr()->eq('source.id', 'e.source_entry_id'))
+				->addSelect('e.type', 'e.recurrence_series_id', 'source.recurrence_series_id AS source_series_id')
+				->addGroupBy('e.type', 'e.recurrence_series_id', 'source.recurrence_series_id');
+			foreach ($labelFields as $column) {
+				$qb->addSelect('e.' . $column)->addGroupBy('e.' . $column);
+			}
+			$qb->orderBy($qb->createFunction('MAX(e.date)'), 'DESC')
+				->addOrderBy($qb->createFunction('MAX(e.id)'), 'DESC');
 		}
 
-		return array_map(static function(array $item) use ($counts): array {
-			$item['recent_usage_count'] = $counts[(int)($item['id'] ?? 0)] ?? 0;
-			return $item;
-		}, $items);
+		$counts = [];
+		$profiles = [];
+		$seenSeries = [];
+		$result = $qb->executeQuery();
+		while ($row = $result->fetch()) {
+			$id = (int)$row[$referenceColumn];
+			$count = (int)$row['usage_count'];
+			$counts[$id] = ($counts[$id] ?? 0) + (int)($row['recent_usage_count'] ?? $count);
+			if (!$includeLabelUsage) {
+				continue;
+			}
+			$type = $row['type'];
+			$series = $row['recurrence_series_id'] ?? $row['source_series_id'];
+			if ($series !== null) {
+				// Count the latest label choice once per series and lookup item.
+				if (isset($seenSeries[$id][$type][$series])) {
+					continue;
+				}
+				$seenSeries[$id][$type][$series] = true;
+				$count = 1;
+			}
+			$labels = [];
+			foreach ($labelFields as $field => $column) {
+				if (in_array($row[$column], [true, 1, '1', 't', 'true'], true)) {
+					$labels[] = $field;
+				}
+			}
+			if ($labels !== []) {
+				$key = implode(',', $labels);
+				$profiles[$id][$type][$key] = ($profiles[$id][$type][$key] ?? 0) + $count;
+			}
+		}
+		$result->closeCursor();
+
+		foreach ($items as &$item) {
+			$id = (int)$item['id'];
+			$item['recent_usage_count'] = $counts[$id] ?? 0;
+			if ($includeLabelUsage) {
+				$item['label_usage'] = $profiles[$id] ?? [];
+			}
+		}
+		return $items;
 	}
 
 	protected function validateRequiredTimestamp(int $timestamp, string $message): ?DataResponse {
@@ -790,7 +866,7 @@ trait WorkspaceAwareTrait {
 		return $this->validateRequiredString($userId, 'userId is required', 255);
 	}
 
-	protected function findVisibleScopedNameMatch(string $table, string $name, int $workspaceId, ?int $excludeId = null, ?int $projectId = null, ?string $type = null): ?array {
+	protected function findVisibleScopedNameMatch(string $table, string $name, int $workspaceId, ?int $excludeId = null, ?int $projectId = null, ?string $type = null, ?int $partnerParentId = null): ?array {
 		$qb = $this->db->getQueryBuilder();
 		$localScope = $projectId !== null
 			? $qb->expr()->andX(
@@ -821,6 +897,11 @@ trait WorkspaceAwareTrait {
 			$qb->andWhere($qb->expr()->eq('type', $qb->createNamedParameter($type)));
 		}
 
+		if ($partnerParentId !== null) {
+			$qb->andWhere($partnerParentId === 0 ? $qb->expr()->isNull('parent_payment_partner_id')
+				: $qb->expr()->eq('parent_payment_partner_id', $qb->createNamedParameter($partnerParentId, \PDO::PARAM_INT)));
+		}
+
 		$result = $qb->executeQuery();
 		$rows = $result->fetchAll();
 		$result->closeCursor();
@@ -839,12 +920,17 @@ trait WorkspaceAwareTrait {
 		return null;
 	}
 
-	protected function findGlobalNameMatches(string $table, string $name, string $type, ?int $excludeId = null): array {
+	protected function findGlobalNameMatches(string $table, string $name, string $type, ?int $excludeId = null, ?int $partnerParentId = null): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->select('id', 'name', 'type', 'is_global', 'is_hidden')
 			->from($table)
 			->where($qb->expr()->eq('is_global', $qb->createNamedParameter(true, \PDO::PARAM_BOOL)))
 			->andWhere($qb->expr()->eq('type', $qb->createNamedParameter($type)));
+
+		if ($partnerParentId !== null) {
+			$qb->andWhere($partnerParentId === 0 ? $qb->expr()->isNull('parent_payment_partner_id')
+				: $qb->expr()->eq('parent_payment_partner_id', $qb->createNamedParameter($partnerParentId, \PDO::PARAM_INT)));
+		}
 
 		$result = $qb->executeQuery();
 		$rows = $result->fetchAll();

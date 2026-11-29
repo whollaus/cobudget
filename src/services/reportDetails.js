@@ -166,7 +166,7 @@ export function reportDrilldownFilters(detail, selection, path) {
 			id = id.slice(dimension === 'labels' ? 6 : 4)
 		}
 		if (path.some(step => step.dimension === dimension)) return null
-		filters.push({ dimension, id, ...(dimension === 'categories' ? { direct: Boolean(detail.row.direct) } : {}) })
+		filters.push({ dimension, id, ...(['categories', 'paymentPartners'].includes(dimension) ? { direct: Boolean(detail.row.direct) } : {}) })
 	}
 	filters.push(...path.map(({ dimension, id }) => ({ dimension, id, ...(dimension === 'categories' ? { direct: true } : {}) })))
 	return filters
@@ -175,7 +175,7 @@ export function reportDrilldownFilters(detail, selection, path) {
 export function reportBreakdownLabel(row, dimension, texts) {
 	if (row.areaId !== undefined) return [row.lookupName, row.areaId === 0 ? texts.annual.withoutArea() : row.name].filter(Boolean).join(' · ')
 	if (dimension === 'categories') return Number(row.id) === 0 ? texts.annual.noCategory() : [row.parentName, row.name].filter(Boolean).join(' · ')
-	if (dimension === 'paymentPartners') return Number(row.id) === 0 ? texts.annual.noPartner() : row.name
+	if (dimension === 'paymentPartners') return Number(row.id) === 0 ? texts.annual.noPartner() : [row.parentName, row.name].filter(Boolean).join(' · ')
 	if (dimension === 'labels') return row.id === '' ? texts.annual.withoutLabel() : row.name
 	if (dimension === 'hashtags') return Number(row.id) === 0 ? texts.annual.withoutHashtag() : `#${row.name.replace(/^#/, '')}`
 	return Number(row.id) === 0 ? texts.annual.withoutArea() : row.name

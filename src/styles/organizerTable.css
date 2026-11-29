@@ -1,0 +1,25 @@
+.organizer-table-container { width: calc(100% + var(--cobudget-content-inset-start, 12px) + var(--cobudget-content-inset-end, 12px)); margin-inline-start: calc(0px - var(--cobudget-content-inset-start, 12px)); background: var(--cobudget-surface); }
+.organizer-table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: fixed; }
+.organizer-table th, .organizer-table td { box-sizing: border-box; padding: var(--cobudget-table-payment-padding); border-bottom: 1px solid var(--cobudget-table-separator); font-size: var(--cobudget-font-base); font-weight: 400; vertical-align: middle; overflow-wrap: anywhere; }
+.organizer-table th { height: var(--cobudget-payment-table-header-height); text-align: start; color: var(--cobudget-text-muted); background: var(--cobudget-surface); }
+.organizer-table td { color: var(--cobudget-text); }
+.organizer-table tr > :first-child { padding-inline-start: var(--cobudget-content-inset-start, 12px); }
+.organizer-table tr > :last-child { padding-inline-end: var(--cobudget-content-inset-end, 12px); }
+.organizer-table tbody tr { height: var(--cobudget-payment-table-row-height); cursor: pointer; }
+.organizer-table tbody tr:hover { background: var(--color-background-hover); }
+.organizer-table tbody tr.is-selected,
+.organizer-table tbody tr.is-selected:hover { background: var(--cobudget-table-row-selected) !important; }
+.organizer-table .organizer-group-heading th { padding-block: 20px 8px; height: auto; border-bottom: 0; color: var(--cobudget-text); text-align: start; }
+.organizer-group-heading h3 { margin: 0; font-size: var(--cobudget-font-base); font-weight: 600; }
+.organizer-table tbody tr.organizer-group-heading { height: auto; cursor: default; background: var(--cobudget-surface); }
+@media (min-width: 769px) {
+ .organizer-table tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--color-primary-element); }
+ .organizer-table tr.is-selected:dir(rtl) td:first-child { box-shadow: inset -3px 0 0 var(--color-primary-element); }
+}
+.organizer-table tbody tr:focus-visible { outline: 2px solid var(--color-primary-element); outline-offset: -2px; }
+@container (max-width: 700px) {
+ .organizer-table, .organizer-table tbody { display: block; width: 100%; }
+ .organizer-table thead { display: none; }
+ .organizer-table tbody tr[tabindex]:not(.is-overdue):not(.is-selected):not(:hover) { background: color-mix(in srgb, var(--cobudget-surface-muted) 65%, var(--cobudget-surface)); }
+ .organizer-table td { display: block; min-width: 0; width: auto; padding: 0; border: 0; }
+}
