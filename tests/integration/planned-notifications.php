@@ -167,7 +167,7 @@ try {
  $changes=Server::get(\OCA\CoBudget\Service\DataChangeService::class);
  (new ReflectionProperty($changes,'pushQueueResolved'))->setValue($changes,true);
  (new ReflectionProperty($changes,'pushQueue'))->setValue($changes,null);
- $recurring=new \OCA\CoBudget\Cron\RecurringEntriesJob($clock,$db,$logger,Server::get(\OCA\CoBudget\Service\HashtagService::class),Server::get(\OCA\CoBudget\Service\EntryProjectionService::class),$changes);
+$recurring = new \OCA\CoBudget\Cron\RecurringEntriesJob($clock, Server::get(\OCA\CoBudget\Service\RecurringPaymentService::class));
  (new ReflectionMethod($recurring,'run'))->invoke($recurring,null);
  $q=$db->getQueryBuilder();$q->select('id','planned_notified')->from('cobudget_entries')->where($q->expr()->eq('recurrence_parent_id',$q->createNamedParameter($head)));
  $r=$q->executeQuery();$child=$r->fetch();$r->closeCursor();

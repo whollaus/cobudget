@@ -27,6 +27,8 @@ return [
 		['name' => 'auto_import#runNow', 'url' => '/api/auto-imports/{id}/run', 'verb' => 'POST', 'requirements' => ['id' => '\d+']],
 		['name' => 'auto_import#destroy', 'url' => '/api/auto-imports/{id}', 'verb' => 'DELETE', 'requirements' => ['id' => '\d+']],
 		['name' => 'entry#dashboard', 'url' => '/api/dashboard', 'verb' => 'GET'],
+		// Older test-build clients request the same read-only dashboard via POST.
+		['name' => 'entry#dashboard', 'url' => '/api/dashboard', 'verb' => 'POST', 'postfix' => '.refresh'],
 		['name' => 'sync#state', 'url' => '/api/sync/state', 'verb' => 'GET'],
 		['name' => 'entry#suggestCategory', 'url' => '/api/entries/category-suggestion', 'verb' => 'GET'],
 		['name' => 'entry#show', 'url' => '/api/entries/{id}', 'verb' => 'GET'],

@@ -370,7 +370,6 @@
 				:date-groups="dateGroups"
 				:group-report-resolver="groupReportLocation"
 				:currency="$currency"
-				:date-label="filters.tags === 'future' ? $texts.entry.tablePlannedPayment() : $texts.entry.tableDate()"
 				:sort-by="sortBy"
 				:sort-dir="sortDir"
 				:enable-fixed-costs="$enableFixedCosts"

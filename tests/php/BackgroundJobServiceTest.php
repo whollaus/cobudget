@@ -37,6 +37,15 @@ namespace OCP\BackgroundJob {
 	}
 }
 
+namespace OCP\Lock {
+	if (!interface_exists(ILockingProvider::class, false)) {
+		interface ILockingProvider {
+			public const LOCK_SHARED = 1;
+			public const LOCK_EXCLUSIVE = 2;
+		}
+	}
+}
+
 namespace CoBudget\Tests {
 	use CoBudget\Tests\Support\TestRunner;
 	use OCA\CoBudget\Service\BackgroundJobService;
@@ -45,6 +54,7 @@ namespace CoBudget\Tests {
 	use OCP\BackgroundJob\TimedJob;
 	use OCP\IConfig;
 	use OCP\Server;
+	use OCP\Lock\ILockingProvider;
 
 	require_once dirname(__DIR__, 2) . '/lib/Service/BackgroundJobService.php';
 
@@ -70,6 +80,20 @@ namespace CoBudget\Tests {
 		}
 	}
 
+	final class BackgroundJobTestLock implements ILockingProvider {
+		public ?\Closure $onAcquire = null;
+		public bool $held = false;
+
+		public function acquireLock(string $key, int $type): void {
+			$this->held = true;
+			if ($this->onAcquire !== null) ($this->onAcquire)();
+		}
+
+		public function releaseLock(string $key, int $type): void {
+			$this->held = false;
+		}
+	}
+
 	final class BackgroundJobTestConfig implements IConfig {
 		public function __construct(private array $values = []) {}
 
@@ -89,7 +113,8 @@ namespace CoBudget\Tests {
 			$queue->rows[$class]['null'] = ['last_run' => 100, 'reserved_at' => 200];
 		}
 		Server::$resolver = static fn (string $class): TimedJob => new BackgroundJobTestTimedJob();
-		return [$queue, new BackgroundJobService($queue, new BackgroundJobTestConfig())];
+		$lock = new BackgroundJobTestLock();
+		return [$queue, new BackgroundJobService($queue, new BackgroundJobTestConfig(), $lock), $lock];
 	};
 
 	return [
@@ -168,6 +193,21 @@ namespace CoBudget\Tests {
 			$t->assertSame($after, $queue->rows, 'Running repair twice must leave existing queue state intact');
 			$t->assertSame([$classes[1], $classes[2]], $queue->added, 'A second repair must not re-add or reset jobs');
 			$t->assertSame(array_fill(0, count($classes), false), array_column($secondReport['jobs'], 'restored'), 'An idempotent repair should report no new registrations');
+		},
+
+		'Concurrent registration recovery preserves the winning job and releases the lock' => function (TestRunner $t) use ($fixture, $classes): void {
+			[$queue, $service, $lock] = $fixture();
+			$class = $classes[0];
+			$reserved = ['last_run' => 123, 'reserved_at' => 456];
+			unset($queue->rows[$class]);
+			$lock->onAcquire = static function () use ($queue, $class, $reserved): void {
+				$queue->rows[$class]['null'] = $reserved;
+			};
+			$report = $service->check(true);
+			$t->assertTrue($report['healthy'], 'An overlapping successful registration satisfies repair');
+			$t->assertSame([], $queue->added, 'Never re-add a job that was restored before acquiring the lock');
+			$t->assertSame($reserved, $queue->rows[$class]['null'], 'Keep the overlapping worker’s reservation');
+			$t->assertFalse($lock->held, 'Release the registration lock');
 		},
 
 		'Background job repair preserves working legacy empty-array registrations' => function (TestRunner $t) use ($fixture, $classes): void {

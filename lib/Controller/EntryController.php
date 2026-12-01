@@ -17,6 +17,7 @@ use OCA\CoBudget\Service\DataChangeService;
 use OCA\CoBudget\Service\ProjectNotificationService;
 use OCA\CoBudget\Service\ParticipantService;
 use OCA\CoBudget\Service\PaymentImportJson;
+use OCA\CoBudget\Service\RecurringPaymentService;
 use OCA\CoBudget\Service\ReminderService;
 use OCA\CoBudget\Service\ReceiptFile;
 use OCP\IRequest;
@@ -2949,7 +2950,7 @@ class EntryController extends Controller {
 		$entry = $this->normalizeAmountRow($entry);
 		// Expose the job's effective time without rewriting legacy series timestamps.
 		$entry['recurrence_due_date'] = !empty($entry['recurrence_next_date'])
-			? (new \DateTimeImmutable())->setTimestamp((int)$entry['recurrence_next_date'])->setTime(6, 0, 0)->getTimestamp()
+			? RecurringPaymentService::normalizeToRecurrenceTime((int)$entry['recurrence_next_date'])
 			: null;
 		foreach (['is_subscription', 'is_fixed_cost', 'is_child_related', 'is_important', 'needs_review', 'is_tax_relevant', 'is_insurance', 'is_settled', 'is_locked', 'source_is_settled', 'reminder_notified'] as $key) {
 			if (array_key_exists($key, $entry)) {

@@ -54,7 +54,7 @@ return [
 			$t->assertContains("['budgets', 'analytics']", $body, 'Budget mutation should refresh budget and analytics views: ' . $method);
 		}
 
-		$recurrences = $t->methodBody('lib/Cron/RecurringEntriesJob.php', 'run');
+		$recurrences = $t->methodBody('lib/Service/RecurringPaymentService.php', 'processDue');
 		$t->assertContains('dataChangeService->publishForEntry(', $recurrences, 'Background recurrence creation should publish a data revision');
 		$t->assertTrue(
 			strpos($recurrences, '$this->db->commit()') < strpos($recurrences, '$this->dataChangeService->publishForEntry('),

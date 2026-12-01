@@ -2,6 +2,12 @@
 
 All notable changes to CoBudget are documented in this file.
 
+## [1.3.4] - 2026-12-01
+
+- Restore missing CoBudget background jobs when Nextcloud starts its scheduler. Due repetitions are booked by the scheduler, including after a job registration was lost during deployment.
+- Show the short Date heading in Planned payments and display the local date and time in recurrence tooltips.
+- Open the decimal keyboard for payment amounts on mobile. The field accepts a comma or point, including amounts such as `,50`, and supports arithmetic expressions.
+
 ## [1.3.3] - 2026-11-29
 
 - Organize personal, area and global payment partners into two levels. Choose a partner directly or select a child. Reports show the group total and the individual partners. Existing partners start at the top level.

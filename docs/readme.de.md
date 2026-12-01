@@ -22,6 +22,7 @@ Zahlungen, die du erfasst.
   In Zahlungs- und Berichtsfiltern steht bei der Suche nach Untereinträgen der Haupteintrag direkt über den Treffern.
 - **Planung:** wiederkehrende Zahlungen, Budgetziele, Auswertungen, Vergleiche
   und Prognosen nutzen.
+  Nextcloud bucht fällige Wiederholungen im Hintergrund. Bei einem Cronlauf trägt CoBudget fehlende Jobs wieder ein.
 - **Gemeinsame Bereiche:** festhalten, wer bezahlt hat, Anteile wählen und offene Salden
   abrechnen. Deine persönliche Übersicht zählt deinen Anteil; der gemeinsame
   Bereich zeigt den Gesamtbetrag.

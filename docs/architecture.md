@@ -103,7 +103,8 @@ describes the automated server matrix.
 
 - Recurring payment series use `recurrence_series_id` to keep history linked.
 - Only the newest/current series head should carry active recurrence fields: `recurrence_interval`, `recurrence_multiplier`, `recurrence_next_date`, and `recurrence_end_date`.
-- When `RecurringEntriesJob` creates the next entry, it must do so transactionally, deactivate the previous series head, and transfer the active recurrence fields to the newly created entry.
+- When `RecurringPaymentService` creates the next entry, it must do so transactionally, deactivate the previous series head, and transfer the active recurrence fields to the newly created entry.
+- Only the scheduled job advances recurrence heads. Both dashboard request methods read previously recorded payments.
 - Historical entries may keep `recurrence_series_id` and `recurrence_parent_id`, but must not keep `recurrence_next_date`.
 - Recurring entries are generated for due timestamps at or before the current cron run, normalized to 06:00 local server time. Existing heads saved at 09:00 are due from 06:00 on their saved server-calendar day. Series end dates include their entire calendar day.
 
@@ -134,9 +135,9 @@ describes the automated server matrix.
 - Automatic backups are created by `BackupJob` after the fixed 03:00 server-time slot. If cron does not run exactly at 03:00, the next cron run after 03:00 must catch up.
 - Backup creation must use the per-user `backup_running_since` lock so a second cron run cannot start another backup for the same user while the previous backup is still running.
 - The jobs are listed in `appinfo/info.xml`, but Nextcloud only inserts those jobs into `oc_jobs` during app install/update.
-- Because users often deploy this app by replacing the ZIP without a version bump, `Application::boot()` also ensures the jobs exist through `IJobList` in an idempotent way.
+- When Nextcloud loads CoBudget from its cron.php entry point, Application::boot checks the five registrations before the scheduler selects jobs. A missing registration triggers the same constructor checks and locked repair used by OCC. Normal page requests and OCC diagnostics do not repair the queue.
 - Notification providers must be registered with `IRegistrationContext::registerNotifierService(Notifier::class)`. Do not use the older `registerNotifier()` call.
-- WebCron executes only one background job per HTTP call. Freshly registered CoBudget jobs that have never run are therefore prioritized once by resetting `last_checked` while `last_run = 0`.
+- The scheduler controls queue order, timestamps and reservations. Existing canonical or legacy registrations keep their state during cron recovery.
 - Keep recurring entries and reminders on the 5-minute interval unless the external cron cadence changes.
 - If background job registration changes, bump `appinfo/info.xml` so Nextcloud runs the app update path and refreshes `oc_jobs`.
 

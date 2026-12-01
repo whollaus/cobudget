@@ -148,7 +148,7 @@ return [
 		$projectController = $t->read('lib/Controller/ProjectController.php');
 		$backupService = $t->read('lib/Service/BackupService.php');
 		$shareService = $t->read('lib/Service/EntryShareService.php');
-		$recurringJob = $t->read('lib/Cron/RecurringEntriesJob.php');
+		$recurringJob = $t->read('lib/Service/RecurringPaymentService.php');
 		$resetService = $t->read('lib/Service/UserResetService.php');
 		$workspaceController = $t->read('lib/Controller/WorkspaceController.php');
 

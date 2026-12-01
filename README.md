@@ -19,6 +19,7 @@ you record.
 - **Payments:** income, expenses, two-level categories and payment partners, labels and tags. Selected labels prioritize matching categories and payment partners.
   In payment and report filters, searching for a child shows its parent directly above the matching entries.
 - **Planning:** recurring payments, budget goals, reports, comparisons and forecasts.
+  Nextcloud books due repetitions in the background and CoBudget restores missing jobs at scheduler startup.
 - **Shared areas:** record who paid, choose the split and settle outstanding
   balances. Your personal overview counts your share; shared areas show the total.
 - **Receipts and reminders:** store receipts in Nextcloud Files and manage independent

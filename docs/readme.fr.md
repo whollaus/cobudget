@@ -22,6 +22,7 @@ paiements que vous enregistrez.
   Dans les filtres des paiements et des rapports, une recherche affiche chaque entrée principale juste au-dessus des sous-entrées correspondantes.
 - **Planification :** paiements récurrents, objectifs budgétaires, rapports, comparaisons
   et prévisions.
+  Nextcloud enregistre les échéances en arrière-plan. Au démarrage de cron, CoBudget réinscrit les tâches manquantes.
 - **Espaces partagés :** indiquez qui a payé, choisissez la répartition et
   soldez les comptes. Votre vue personnelle compte votre part ; l’espace partagé
   affiche le montant total.

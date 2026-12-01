@@ -96,7 +96,7 @@
 										v-model="entry.amountDisplay"
 										:aria-label="amountLabel"
 										:disabled="loading || isInitializingEntry"
-										inputmode="text"
+										inputmode="decimal"
 										autocomplete="off"
 										autocapitalize="off"
 										autocorrect="off"
@@ -2721,7 +2721,7 @@ export default {
 			// Allow only digits, dots, and basic math operators
 			if (/^[0-9.,+\-*/()]+$/.test(str)) {
 				try {
-					str = str.replace(/[0-9][0-9.,]*/g, token => String(this.$parseAmount(token)));
+					str = str.replace(/[.,]?[0-9][0-9.,]*/g, token => String(this.$parseAmount(token)));
 					// Safe math parser without eval/new Function due to Nextcloud CSP
 					const tokens = str.match(/([0-9.]+)|([-+*/])/g);
 					if (tokens) {

@@ -2,6 +2,8 @@
 namespace OCA\CoBudget\AppInfo;
 
 use OCA\CoBudget\Notification\Notifier;
+use OCA\CoBudget\Service\BackgroundJobService;
+use Psr\Log\LoggerInterface;
 use OCA\CoBudget\Listener\BeforeUserDeletedListener;
 use OCA\CoBudget\SetupChecks\ApiRequestBodyLimit;
 use OCP\AppFramework\App;
@@ -29,5 +31,11 @@ class Application extends App implements IBootstrap {
 	}
 
 	public function boot(IBootContext $context): void {
+		// Nextcloud loads enabled apps in cron.php before selecting the next job.
+		if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === 'cron.php') {
+			$context->injectFn(static function (BackgroundJobService $jobs, LoggerInterface $logger): void {
+				$jobs->ensureCronRegistrations($logger);
+			});
+		}
 	}
 }

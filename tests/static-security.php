@@ -175,7 +175,7 @@ try {
 	if (strpos($application, 'registerNotifier(') !== false) {
 		$failures[] = 'Application must not call removed registerNotifier API';
 	}
-	$assertMatches($application, '/public function boot\(IBootContext \$context\): void \{\s*\}/', 'Application boot remains side-effect free');
+	$assertContains($application, "basename(\$_SERVER['SCRIPT_FILENAME'] ?? '') === 'cron.php'", 'Background job recovery is limited to the scheduler entry point');
 	$assertNotContains($application, 'IJobList', 'Application boot avoids background job database access');
 	$assertNotContains($application, 'IDBConnection', 'Application boot avoids direct database access');
 	$assertNotContains($application, 'IConfig', 'Application boot avoids app-config database access');
@@ -206,21 +206,22 @@ try {
 	$assertNotContains($backgroundJobRepair, "update('jobs')", 'Background job repair avoids direct queue metadata updates');
 
 	$recurringJob = $read('lib/Cron/RecurringEntriesJob.php');
-	$assertContains($recurringJob, 'beginTransaction()', 'RecurringEntriesJob transaction');
-	$assertContains($recurringJob, "'workspace_id'", 'RecurringEntriesJob preserves workspace_id');
-	$assertContains($recurringJob, "'amount_cents'", 'RecurringEntriesJob preserves amount_cents');
-	$assertContains($recurringJob, "'split_mode'", 'RecurringEntriesJob preserves split_mode');
-	$assertContains($recurringJob, "'split_user_id'", 'RecurringEntriesJob preserves split_user_id');
-	$assertContains($recurringJob, "'recurrence_series_id'", 'RecurringEntriesJob preserves recurrence series id');
-	$assertContains($recurringJob, 'deactivateCurrentSeriesHead($entry)', 'RecurringEntriesJob deactivates the previous series head');
-	$assertContains($recurringJob, 'recurrenceSeriesIdFromRow($entry)', 'RecurringEntriesJob resolves the recurrence series id');
-	$assertContains($recurringJob, '$hasNextRun', 'RecurringEntriesJob transfers recurrence fields only when there is a next run');
-	$assertContains($recurringJob, 'private const RECURRENCE_HOUR = 6', 'RecurringEntriesJob fixed recurrence hour');
+	$recurrences = $read('lib/Service/RecurringPaymentService.php');
+	$assertContains($recurrences, 'beginTransaction()', 'RecurringEntriesJob transaction');
+	$assertContains($recurrences, "'workspace_id'", 'RecurringEntriesJob preserves workspace_id');
+	$assertContains($recurrences, "'amount_cents'", 'RecurringEntriesJob preserves amount_cents');
+	$assertContains($recurrences, "'split_mode'", 'RecurringEntriesJob preserves split_mode');
+	$assertContains($recurrences, "'split_user_id'", 'RecurringEntriesJob preserves split_user_id');
+	$assertContains($recurrences, "'recurrence_series_id'", 'RecurringEntriesJob preserves recurrence series id');
+	$assertContains($recurrences, 'deactivateCurrentSeriesHead($entry)', 'RecurringEntriesJob deactivates the previous series head');
+	$assertContains($recurrences, 'recurrenceSeriesIdFromRow($entry)', 'RecurringEntriesJob resolves the recurrence series id');
+	$assertContains($recurrences, '$hasNextRun', 'RecurringEntriesJob transfers recurrence fields only when there is a next run');
+	$assertContains($recurrences, 'private const RECURRENCE_HOUR = 6', 'RecurringEntriesJob fixed recurrence hour');
 	$assertContains($recurringJob, 'private const JOB_INTERVAL_SECONDS = 5 * 60', 'RecurringEntriesJob 5-minute web-cron interval');
 	$assertContains($recurringJob, 'setInterval(self::JOB_INTERVAL_SECONDS)', 'RecurringEntriesJob uses 5-minute interval');
-	$assertContains($recurringJob, 'recurrenceDueCutoff($now)', 'RecurringEntriesJob catches up after the due time');
-	$assertContains($recurringJob, "setTime(23, 59, 59)", 'RecurringEntriesJob includes legacy times on the due calendar day');
-	$assertContains($recurringJob, 'normalizeToRecurrenceTime(', 'RecurringEntriesJob normalizes generated recurrence dates');
+	$assertContains($recurrences, 'recurrenceDueCutoff($now)', 'RecurringEntriesJob catches up after the due time');
+	$assertContains($recurrences, "setTime(23, 59, 59)", 'RecurringEntriesJob includes legacy times on the due calendar day');
+	$assertContains($recurrences, 'normalizeToRecurrenceTime(', 'RecurringEntriesJob normalizes generated recurrence dates');
 
 	$remindersJob = $read('lib/Cron/RemindersJob.php');
 	$assertContains($remindersJob, 'private const JOB_INTERVAL_SECONDS = 5 * 60', 'RemindersJob 5-minute web-cron interval');

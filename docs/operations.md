@@ -8,6 +8,8 @@ data invariants, see [Architecture](architecture.md#backups).
 
 CoBudget uses Nextcloud background jobs for recurring payments, reminders, automatic folder imports, automatic backups and budget snapshots. Configure system cron to call Nextcloud's `cron.php` every five minutes as the web server user; see the [Nextcloud background-job documentation](https://docs.nextcloud.com/server/stable/admin_manual/configuration_server/background_jobs_configuration.html#cron).
 
+When Nextcloud loads CoBudget from `cron.php`, the app checks that all five jobs are registered. If any are missing, it verifies that the job classes can be loaded and restores the missing registrations. The scheduler can then book due payments even if nobody opens CoBudget. You can check the recurrence job’s recent runs with `php occ background-job:history --class='OCA\CoBudget\Cron\RecurringEntriesJob' --limit=3`.
+
 If the log reports `failed to create instance of background job`, check the CoBudget jobs from the Nextcloud directory, using the same PHP installation and user as your cron setup:
 
 ```sh

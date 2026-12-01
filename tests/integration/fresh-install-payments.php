@@ -47,6 +47,9 @@ if ($argv[1] === 'create') {
 		$ids[$key] = data($entries->create(type: $type, amount: $cents / 100, description: $name,
 			projectId: $key === 'shared' ? $area : null))['id'];
 	}
+	$due = new DateTimeImmutable('yesterday 06:00');
+	data($entries->create(amount: 1.23, description: 'Due cron fixture', date: $due->modify('-1 month')->getTimestamp(),
+		recurrenceInterval: 'month', recurrenceMultiplier: 1, recurrenceNextDate: $due->getTimestamp()));
 	file_put_contents($stateFile, json_encode($ids, JSON_THROW_ON_ERROR));
 } else {
 	$ids = json_decode(file_get_contents($stateFile), true, flags: JSON_THROW_ON_ERROR);

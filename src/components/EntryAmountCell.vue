@@ -142,18 +142,13 @@ export default {
 			if (!timestamp) {
 				return '-'
 			}
-			const date = new Date(timestamp * 1000)
-			const dateText = date.toLocaleDateString(getAppLocale(), {
-				day: '2-digit',
-				month: '2-digit',
+			return new Date(timestamp * 1000).toLocaleString(getAppLocale(), {
+				day: 'numeric',
+				month: 'numeric',
 				year: 'numeric',
-			})
-			const timeText = date.toLocaleTimeString(getAppLocale(), {
 				hour: '2-digit',
 				minute: '2-digit',
 			})
-
-			return `${dateText} um ${timeText} Uhr`
 		},
 		formatDate(timestamp) {
 			if (!timestamp) {

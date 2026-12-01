@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import secrets
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tarfile
@@ -35,6 +36,36 @@ def copy_server(source, server):
             paths.append(path)
         subprocess.run(['cp', '-cR' if sys.platform == 'darwin' else '-a', *paths, target], check=True)
     (server / 'config/config.php').write_text("<?php $CONFIG = ['appstoreenabled' => false, 'updatechecker' => false];\n")
+
+
+def check_cron_recovery(server, data_dir, command, env):
+    # This database belongs to the disposable installation created by install().
+    database = (data_dir / 'owncloud.db').as_uri() + '?mode=rw'
+    prefix = 'OCA\\CoBudget\\Cron\\'
+    recurring = prefix + 'RecurringEntriesJob'
+    snapshot = prefix + 'BudgetSnapshotJob'
+    with sqlite3.connect(database, uri=True) as db:
+        surviving = db.execute('SELECT * FROM oc_jobs WHERE class = ?', (snapshot,)).fetchall()
+        if len(surviving) != 1:
+            raise RuntimeError('Expected one registered budget snapshot job')
+        for name in ('RecurringEntriesJob', 'RemindersJob', 'BackupJob', 'AutoImportJob'):
+            removed = db.execute('DELETE FROM oc_jobs WHERE class = ?', (prefix + name,)).rowcount
+            if removed != 1:
+                raise RuntimeError(f'Expected one registration for {name}')
+
+    # Two independent scheduler processes, with no CoBudget page request or OCC repair.
+    for _ in range(2):
+        subprocess.run([*command, 'cron.php', recurring], cwd=server, env=env, check=True)
+        with sqlite3.connect(database, uri=True) as db:
+            jobs = db.execute('SELECT class, last_run FROM oc_jobs WHERE class LIKE ?', (prefix + '%',)).fetchall()
+            if len(jobs) != 5 or len(dict(jobs)) != 5 or dict(jobs).get(recurring, 0) <= 0:
+                raise RuntimeError('Cron must restore and run the missing job')
+            if db.execute('SELECT * FROM oc_jobs WHERE class = ?', (snapshot,)).fetchall() != surviving:
+                raise RuntimeError('Registration recovery changed the existing job')
+            children = db.execute("SELECT amount_cents FROM oc_cobudget_entries WHERE description = ? AND recurrence_parent_id IS NOT NULL", ('Due cron fixture',)).fetchall()
+            if children != [(123,)]:
+                raise RuntimeError('Cron must book the due payment exactly once')
+    print('PASS scheduler restored four registrations, preserved the fifth and booked the due payment once', flush=True)
 
 
 def install(archive, major, version, template, php):
@@ -73,6 +104,7 @@ def install(archive, major, version, template, php):
             if f'PASS payments {phase}' not in result.stdout.splitlines():
                 raise RuntimeError(f'Payment fixture did not complete {phase}: {result.stdout}')
             print(result.stdout.strip(), flush=True)
+        check_cron_recovery(server, base / 'data', command, env)
         occ('cobudget:background-jobs:check')
         occ('cobudget:integrity:check')
         status = json.loads(occ('status', '--output=json', output=True))

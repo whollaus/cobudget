@@ -1,6 +1,6 @@
 {
   "name": "cobudget",
-  "version": "1.3.3",
+  "version": "1.3.4",
   "description": "Personal and shared budgeting for Nextcloud",
   "private": true,
   "scripts": {

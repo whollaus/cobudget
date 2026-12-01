@@ -97,7 +97,7 @@ return [
 
 	'Payment creator identity survives all supported creation and lifecycle paths' => function (TestRunner $t): void {
 		$create = $t->methodBody('lib/Controller/EntryController.php', 'create');
-		$recurring = $t->methodBody('lib/Cron/RecurringEntriesJob.php', 'run');
+		$recurring = $t->methodBody('lib/Service/RecurringPaymentService.php', 'advanceHead');
 		$transfer = $t->methodBody('lib/Service/UserResetService.php', 'insertTransferredPersonalEntry');
 		$backup = $t->read('lib/Service/BackupService.php');
 		$userDeletion = $t->read('lib/Service/UserDeletionService.php');
@@ -250,7 +250,7 @@ return [
 	},
 
 	'Shared automation runs only on sources and notifies all active members' => function (TestRunner $t): void {
-		$recurring = $t->read('lib/Cron/RecurringEntriesJob.php');
+		$recurring = $t->read('lib/Service/RecurringPaymentService.php');
 		$reminders = $t->read('lib/Cron/RemindersJob.php');
 		$recipients = $t->methodBody('lib/Cron/RemindersJob.php', 'reminderRecipientUserIds');
 

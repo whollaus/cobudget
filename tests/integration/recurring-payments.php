@@ -59,8 +59,8 @@ $notifications = new class extends \OCA\CoBudget\Service\ProjectNotificationServ
 $changes = Server::get(\OCA\CoBudget\Service\DataChangeService::class);
 (new ReflectionProperty($changes, 'pushQueueResolved'))->setValue($changes, true);
 (new ReflectionProperty($changes, 'pushQueue'))->setValue($changes, null);
-$fresh = static function(int $workspaceId, string $class = EntryController::class) use ($notifications): object {
-	$request = new OC\AppFramework\Http\Request(['server' => [
+$fresh = static function(int $workspaceId, string $class = EntryController::class, string $method = 'GET') use ($notifications): object {
+	$request = new OC\AppFramework\Http\Request(['method' => $method, 'server' => [
 		'HTTP_X_WORKSPACE_ID' => (string)$workspaceId, 'HTTP_X_COBUDGET_TIMEZONE' => 'Europe/Vienna',
 	]], Server::get(IRequestId::class), Server::get(IConfig::class));
 	$reflection = new ReflectionClass($class);
@@ -87,7 +87,7 @@ $clock = new class extends \OC\AppFramework\Utility\TimeFactory {
  public int $timestamp = 0;
  public function getTime(): int { return $this->timestamp; }
 };
-$job = new \OCA\CoBudget\Cron\RecurringEntriesJob($clock, $db, Server::get(\Psr\Log\LoggerInterface::class), Server::get(\OCA\CoBudget\Service\HashtagService::class), Server::get(\OCA\CoBudget\Service\EntryProjectionService::class), $changes);
+$job = new \OCA\CoBudget\Cron\RecurringEntriesJob($clock, Server::get(\OCA\CoBudget\Service\RecurringPaymentService::class));
 $run = new ReflectionMethod($job, 'run');
 $rows = static function(int $workspace) use ($db): array {
  $q = $db->getQueryBuilder();
@@ -123,6 +123,26 @@ try {
  $data($fresh($workspace)->stopRecurrence($id));
  $check((int)$data($fresh($workspace)->index(isFuturePayments:true))['total'] === 0, 'Stopping a series removes its future recurrence and preserves its payment');
  $check((int)$data($fresh($workspace)->index())['total'] === 1, 'Stopping a recurrence does not delete the original payment');
+
+ // The dashboard, including existing clients of the POST test-build route, only reads.
+ $refreshDue = new DateTimeImmutable('yesterday 06:00');
+ $ws = $insert('workspaces', ['name' => '__Reload__', 'user_id' => $uid]);
+ foreach ([1.23, 4.56] as $amount) {
+  $data($fresh($ws)->create(amount:$amount, date:$refreshDue->modify('-1 month')->getTimestamp(),
+   recurrenceInterval:'month', recurrenceMultiplier:1, recurrenceNextDate:$refreshDue->getTimestamp()));
+ }
+ foreach (['GET', 'POST'] as $method) {
+  $check($data($fresh($ws, method:$method)->dashboard())['total'] === 2, 'Dashboard leaves due series to cron');
+  $data($fresh($ws, method:$method)->dashboard(isFuturePayments:true));
+  $check(count($rows($ws)) === 2, 'Opening planned payments cannot book any occurrence');
+ }
+ $clock->timestamp = $refreshDue->getTimestamp();
+ $run->invoke($job, null);
+ $run->invoke($job, null);
+ $check(count($rows($ws)) === 4, 'Cron books both due payments exactly once');
+ foreach ($rows($ws) as $entry) {
+  if ($entry['recurrence_next_date'] !== null) $data($fresh($ws)->stopRecurrence((int)$entry['id']));
+ }
 
  foreach (['Europe/Vienna','UTC','America/New_York'] as $zoneName) {
   date_default_timezone_set($zoneName);
@@ -180,6 +200,7 @@ try {
   $q=$db->getQueryBuilder();$projections=$q->select('*')->from('cobudget_entries')->where($q->expr()->eq('source_entry_id',$q->createNamedParameter((int)$child['id'])))->executeQuery()->fetchAll();
   $check(count($projections)===2 && array_sum(array_column($projections,'amount_cents'))===10001,'Shared recurrence allocates exact cents into two personal rows');
   foreach($projections as $projection) $check((bool)$projection['planned_notified'] && (bool)$projection['is_locked'] && $projection['recurrence_next_date']===null && (int)$projection['date']===$at('2026-12-01 06:00'),'Personal projections are locked, early and never generate their own recurrences');
+
  }
  echo 'PASS '.$assertions." recurrence assertions; all fixture writes rolled back.\n";
 } finally {

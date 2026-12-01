@@ -21,6 +21,7 @@ que registras.
   Al buscar subcategorías o destinatarios secundarios en los filtros de pagos e informes, la entrada principal aparece justo encima de los resultados.
 - **Planificación:** pagos recurrentes, objetivos de presupuesto, informes,
   comparaciones y previsiones.
+  Nextcloud registra los pagos recurrentes en segundo plano. Al iniciarse cron, CoBudget vuelve a registrar las tareas que faltan.
 - **Áreas compartidas:** indica quién pagó, elige el reparto y liquida los saldos
   pendientes. Tu vista personal contabiliza tu parte; el área compartida muestra
   el importe total.

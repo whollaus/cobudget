@@ -487,7 +487,7 @@ return [
 		}
 	},
 
-	'Application boot is side-effect free and a repair step normalizes background jobs' => function(TestRunner $t): void {
+	'Only scheduler boot checks background jobs and a repair step normalizes them on upgrade' => function(TestRunner $t): void {
 		$source = $t->read('lib/AppInfo/Application.php');
 		$register = $t->methodBody('lib/AppInfo/Application.php', 'register');
 		$boot = $t->methodBody('lib/AppInfo/Application.php', 'boot');
@@ -500,7 +500,7 @@ return [
 		$t->assertContains("method_exists(\$context, 'registerNotifierService')", $register, 'Application should guard notifier registration for Nextcloud API compatibility');
 		$t->assertContains('registerNotifierService(Notifier::class)', $register, 'Application should use the supported Nextcloud notifier registration API');
 		$t->assertNotContains('registerCommand(', $register, 'Application should not use Nextcloud 34 incompatible command bootstrap registration');
-		$t->assertMatches('/^\{\s*\}$/s', $boot, 'Application boot should not query or mutate persistent state');
+		$t->assertContains("basename(\$_SERVER['SCRIPT_FILENAME'] ?? '') === 'cron.php'", $boot, 'Only the Nextcloud scheduler should check registrations');
 		$t->assertNotContains('IJobList', $source, 'Application boot should not resolve the background job list');
 		$t->assertNotContains('IDBConnection', $source, 'Application boot should not resolve the database connection');
 		$t->assertNotContains('IConfig', $source, 'Application boot should not query app config');
@@ -1163,7 +1163,7 @@ return [
 		$t->assertContains('deleteHashtagsForEntries', $reset, 'User reset should clean hashtag links for deleted entries');
 		$t->assertContains('deleteWorkspaceHashtags', $reset, 'User reset should clean workspace hashtags');
 
-		$cron = $t->read('lib/Cron/RecurringEntriesJob.php');
+		$cron = $t->read('lib/Service/RecurringPaymentService.php');
 		$t->assertContains('syncEntryHashtags($newEntryId', $cron, 'Recurring entries should copy description hashtags to the generated entry');
 	},
 
@@ -1478,10 +1478,12 @@ return [
 		$t->assertContains('private const JOB_INTERVAL_SECONDS = 5 * 60', $source, 'Recurring job should match the 5-minute web cron cadence');
 		$t->assertContains('setInterval(self::JOB_INTERVAL_SECONDS)', $source, 'Recurring job should use the shared 5-minute interval constant');
 
-		$run = $t->methodBody('lib/Cron/RecurringEntriesJob.php', 'run');
-		$t->assertContains('beginTransaction()', $run, 'Recurring job should start transaction for new entry and series-head handoff');
-		$t->assertContains('commit()', $run, 'Recurring job should commit transaction');
-		$t->assertContains('rollBack()', $run, 'Recurring job should roll back transaction');
+		$t->assertContains('->processDue(', $source, 'The scheduled job uses the shared recurrence processor');
+		$process = $t->methodBody('lib/Service/RecurringPaymentService.php', 'processDue');
+		$run = $t->methodBody('lib/Service/RecurringPaymentService.php', 'advanceHead');
+		$t->assertContains('beginTransaction()', $process, 'Recurring job should start transaction for new entry and series-head handoff');
+		$t->assertContains('commit()', $process, 'Recurring job should commit transaction');
+		$t->assertContains('rollBack()', $process, 'Recurring job should roll back transaction');
 		$t->assertContains("'amount_cents'", $run, 'Recurring job should preserve amount_cents');
 		$t->assertContains("'split_mode'", $run, 'Recurring job should preserve split_mode');
 		$t->assertContains("'split_user_id'", $run, 'Recurring job should preserve split target user');
@@ -1494,20 +1496,20 @@ return [
 		$t->assertContains('recurrenceSeriesIdFromRow($entry)', $run, 'Recurring job should determine the series id before inserting the next entry');
 		$t->assertContains('deactivateCurrentSeriesHead($entry)', $run, 'Recurring job should deactivate the previous active series head');
 		$t->assertContains('$hasNextRun', $run, 'Recurring job should only transfer active recurrence fields while the series still has a next run');
-		$t->assertContains('recurrenceDueCutoff($now)', $run, 'Recurring job should use the current due cutoff');
+		$t->assertContains('recurrenceDueCutoff($now)', $process, 'Recurring job should use the current due cutoff');
 		$t->assertContains('normalizeToRecurrenceTime((int)$entry', $run, 'Recurring job should generate child entries at the fixed recurrence time');
 
-			$deactivate = $t->methodBody('lib/Cron/RecurringEntriesJob.php', 'deactivateCurrentSeriesHead');
+			$deactivate = $t->methodBody('lib/Service/RecurringPaymentService.php', 'deactivateCurrentSeriesHead');
 			$t->assertContains("update('cobudget_entries')", $deactivate, 'Recurring job should update the previous series head');
 			$t->assertContains("set('recurrence_interval'", $deactivate, 'Recurring job should clear the previous active interval');
 			$t->assertContains("set('recurrence_next_date'", $deactivate, 'Recurring job should clear the previous next recurrence date');
 			$t->assertContains("set('recurrence_end_date'", $deactivate, 'Recurring job should clear the previous end date from the old head');
 			$t->assertContains("set('recurrence_series_id'", $deactivate, 'Recurring job should keep the previous head linked to its series');
 
-			$dueCutoff = $t->methodBody('lib/Cron/RecurringEntriesJob.php', 'recurrenceDueCutoff');
+			$dueCutoff = $t->methodBody('lib/Service/RecurringPaymentService.php', 'recurrenceDueCutoff');
 			$t->assertContains("setTime(23, 59, 59)", $dueCutoff, 'Recurring job includes legacy times only on the due day');
 
-			$normalize = $t->methodBody('lib/Cron/RecurringEntriesJob.php', 'normalizeToRecurrenceTime');
+			$normalize = $t->methodBody('lib/Service/RecurringPaymentService.php', 'normalizeToRecurrenceTime');
 			$t->assertContains('setTime(self::RECURRENCE_HOUR, self::RECURRENCE_MINUTE, 0)', $normalize, 'Recurring job should normalize recurrence timestamps to 06:00');
 		},
 

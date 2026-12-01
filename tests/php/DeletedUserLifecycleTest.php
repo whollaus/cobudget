@@ -88,7 +88,7 @@ return [
 		$createEntry = $t->methodBody('lib/Controller/EntryController.php', 'create');
 		$entryValidation = $t->methodBody('lib/Controller/EntryController.php', 'validateEntryUserId');
 		$splitValidation = $t->methodBody('lib/Controller/EntryController.php', 'validateActiveSplitTarget');
-		$recurringRun = $t->methodBody('lib/Cron/RecurringEntriesJob.php', 'run');
+		$recurringRun = $t->methodBody('lib/Service/RecurringPaymentService.php', 'processDue');
 		$settingsView = $t->read('src/views/ProjectSettingsView.vue');
 		$entryModal = $t->read('src/components/AddEntryModal.vue');
 
@@ -100,7 +100,7 @@ return [
 		$t->assertContains('$this->projectHasFormerMember($projectId)', $createEntry, 'A former member should block new shared payments');
 		$t->assertContains('$this->participantService->isActive($entryUserId)', $entryValidation, 'A former participant cannot be selected as payer for a new payment');
 		$t->assertContains('$this->participantService->isActive($splitUserId)', $splitValidation, 'A former participant cannot be selected as a new direct allocation target');
-		$t->assertContains("\$entryKind === 'shared' && \$this->projectHasFormerMember", $recurringRun, 'Shared recurrence generation should pause while an area contains a former member');
+		$t->assertContains("isNull('former_member.id')", $recurringRun, 'Shared recurrence generation should pause while an area contains a former member');
 		$t->assertNotContains('member.id !== project.owner_id && !member.isFormer', $settingsView, 'The area UI should allow the owner to remove a former non-owner after settlement');
 		$t->assertContains('removeFormerMemberMessage()', $settingsView, 'Former-member removal should clearly explain that settled history remains unchanged');
 		$t->assertContains('this.normalizedProjectMembers.length > 1', $entryModal, 'The split selector should remain available when an area includes former members');

@@ -166,8 +166,9 @@ Enable **Payment imports** under **Settings → Import and API** to use either i
   optional inclusive end date. Planned shows the future first payment before
   later repetitions, rather than skipping directly to the next recurrence.
 - Recurring generation becomes due from 06:00 server time on the scheduled day,
-  including existing series previously timed for 09:00. The next Nextcloud cron
-  run creates the occurrence; a working cron schedule is required.
+  including existing series previously timed for 09:00. Nextcloud cron creates due
+  occurrences in the background. If a job registration goes missing, CoBudget
+  restores it when Nextcloud runs its scheduler and the app can be loaded.
 - Series retain their history as the current recurrence moves to the newest
   payment. Missed runs catch up through later job executions.
 - Stopping an already booked payment's repetition keeps its recorded history.

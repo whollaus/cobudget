@@ -13,6 +13,9 @@ use OCP\BackgroundJob\IJobList;
 use OCP\BackgroundJob\TimedJob;
 use OCP\IConfig;
 use OCP\Server;
+use OCP\Lock\ILockingProvider;
+use OCP\Lock\LockedException;
+use Psr\Log\LoggerInterface;
 
 final class BackgroundJobService {
 	private const JOB_CLASSES = [
@@ -26,7 +29,33 @@ final class BackgroundJobService {
 	public function __construct(
 		private IJobList $jobList,
 		private IConfig $config,
+		private ILockingProvider $locks,
 	) {
+	}
+
+	/** Healthy cron runs only look up registrations; they do not construct the jobs here. */
+	public function ensureCronRegistrations(LoggerInterface $logger): void {
+		foreach (self::JOB_CLASSES as $class) {
+			if ($this->isRegistered($class)) {
+				continue;
+			}
+			try {
+				$report = $this->check(true);
+			} catch (LockedException) {
+				return; // A concurrent repair is running. The next cron checks again.
+			}
+			foreach ($report['jobs'] as $job) {
+				if ($job['restored']) {
+					$logger->info('Restored missing CoBudget background job {class}', ['app' => 'cobudget', 'class' => $job['class']]);
+				}
+				if ($job['errors'] !== []) {
+					$logger->error('Could not restore CoBudget background jobs: {class}: {reason}', [
+						'app' => 'cobudget', 'class' => $job['class'], 'reason' => implode('; ', $job['errors']),
+					]);
+				}
+			}
+			return;
+		}
 	}
 
 	/**
@@ -74,23 +103,30 @@ final class BackgroundJobService {
 		}
 
 		$report['repairBlocked'] = $repair && !$canRepair;
-		if ($repair && $canRepair) {
-			foreach ($report['jobs'] as &$status) {
-				if ($status['registered']) {
-					continue;
-				}
-				try {
-					// Preserve existing jobs, their arguments, last-run timestamps and reservations.
-					if (!$this->isRegistered($status['class'])) {
-						$this->jobList->add($status['class']);
-						$status['restored'] = true;
+		if ($repair && $canRepair && in_array(false, array_column($report['jobs'], 'registered'), true)) {
+			// IJobList::add also resets an existing job. Serialize the recheck and add across cron and OCC.
+			$key = 'cobudget:background-job-registration';
+			$this->locks->acquireLock($key, ILockingProvider::LOCK_EXCLUSIVE);
+			try {
+				foreach ($report['jobs'] as &$status) {
+					if ($status['registered']) {
+						continue;
 					}
-					$status['registered'] = $this->isRegistered($status['class']);
-				} catch (\Throwable $e) {
-					$status['errors'] = $this->exceptionMessages($e);
+					try {
+						// Preserve existing jobs, their arguments, last-run timestamps and reservations.
+						if (!$this->isRegistered($status['class'])) {
+							$this->jobList->add($status['class']);
+							$status['restored'] = true;
+						}
+						$status['registered'] = $this->isRegistered($status['class']);
+					} catch (\Throwable $e) {
+						$status['errors'] = $this->exceptionMessages($e);
+					}
 				}
+				unset($status);
+			} finally {
+				$this->locks->releaseLock($key, ILockingProvider::LOCK_EXCLUSIVE);
 			}
-			unset($status);
 		}
 
 		$report['healthy'] = array_reduce($report['jobs'], static fn (bool $healthy, array $status): bool =>
