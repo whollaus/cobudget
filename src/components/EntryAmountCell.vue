@@ -43,7 +43,7 @@
 					</span>
 				</TableTooltip>
 			</span>
-			<span class="amount-value" :class="{ 'amount-value--expense': entry.type === 'expense', 'amount-value--income': entry.type === 'income' }">
+			<span class="amount-value" :class="{ 'amount-value--expense': entry.type === 'expense', 'amount-value--income': entry.type === 'income', 'amount-value--transfer': entry.type === 'transfer' }">
 				<TableTooltip v-if="amountTooltip" :text="amountTooltip">
 					<span class="amount-text">{{ signedAmount }}</span>
 				</TableTooltip>
@@ -111,6 +111,9 @@ export default {
 		},
 		signedAmount() {
 			const amount = Math.abs(parseFloat(this.amount || 0))
+			if (this.entry.type === 'transfer') {
+				return formatMoney(amount, this.currency)
+			}
 			const signedAmount = this.entry.type === 'expense' ? -amount : amount
 			return formatMoney(signedAmount, this.currency, { signDisplay: 'always' })
 		},
@@ -216,6 +219,7 @@ export default {
 }
 .amount-value--expense { color: var(--cobudget-error); }
 .amount-value--income { color: var(--cobudget-success); }
+.amount-value--transfer { color: var(--cobudget-text-muted, var(--color-text-maxcontrast)); }
 .amount-text {
 	display: inline-block;
 	padding-block: 4px;

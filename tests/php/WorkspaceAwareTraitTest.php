@@ -299,21 +299,30 @@ namespace CoBudget\Tests {
 			$t->assertSame(['error' => 'Invalid split'], $probe->splitModeError($mode)?->getData(), 'Unknown split modes should return a shared JSON error');
 
 			$t->assertSame(
-				['user-a' => 3400, 'user-b' => 3300, 'user-c' => 3300],
+				['user-a' => 3334, 'user-b' => 3333, 'user-c' => 3333],
 				$probe->memberShares([
 					['id' => 'user-a'],
 					['user_id' => 'user-b'],
 					['userId' => 'user-c'],
 				]),
-				'Missing member shares should be distributed as whole percentages'
+				'Missing member shares should be distributed evenly in basis points (0.01%)'
 			);
 			$t->assertSame(
-				['user-a' => 5100, 'user-b' => 4900],
+				['user-a' => 5058, 'user-b' => 4942],
 				$probe->memberShares([
 					['id' => 'user-a', 'share_basis_points' => 5058],
 					['id' => 'user-b', 'share_basis_points' => 4942],
 				]),
-				'Fractional configured shares should normalize to whole percentages'
+				'Fractional configured shares summing to 100% should preserve exact basis points'
+			);
+			$t->assertSame(
+				['user-a' => 3334, 'user-b' => 3333, 'user-c' => 3333],
+				$probe->memberShares([
+					['id' => 'user-a', 'share_basis_points' => 2500],
+					['id' => 'user-b', 'share_basis_points' => 2500],
+					['id' => 'user-c', 'share_basis_points' => 2500],
+				]),
+				'Non-100% member shares should normalize to 10000 basis points'
 			);
 			$t->assertSame(
 				['user-a' => 33, 'user-b' => 33, 'user-c' => 34],

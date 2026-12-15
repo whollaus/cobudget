@@ -72,7 +72,11 @@ class PlannedPaymentNotificationService {
 			if (!$this->saveState($entry, $state, false)) return;
 		}
 		$params = [
-			'type' => $entry['type'] === 'income' ? 'Income' : 'Expense',
+			'type' => match ($entry['type'] ?? '') {
+				'transfer' => 'Internal payment',
+				'income' => 'Income',
+				default => 'Expense',
+			},
 			'amount' => number_format((int)$entry['amount_cents'] / 100, 2, ',', '.'),
 			'currency' => $entry['currency'] ?: 'EUR',
 			'entryDate' => date('d.m.Y H:i', (int)$entry['date']),

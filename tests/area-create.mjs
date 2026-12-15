@@ -5,7 +5,7 @@ let script = source.split('<script>')[1].split('</script>')[0]
 const imports = [...script.matchAll(/^import (\w+) from .+$/gm)].map(match => match[1])
 script = script.replace(/^import .+$/gm, '').replace('export default', 'return')
 const api = {}, writes = [], events = [], routes = []
-const component = new Function('generateUrl', 'getCurrentUser', 'extractError', 'showToast', 'window', ...imports, script)(url => url, () => ({uid:'owner',displayName:'Owner'}), error => error.message, () => {}, {removeEventListener(){}}, ...imports.map(name => name === 'axios' ? api : {}))
+const component = new Function('generateUrl', 'getCurrentUser', 'getAppLocale', 'extractError', 'showToast', 'window', ...imports, script)(url => url, () => ({uid:'owner',displayName:'Owner'}), () => 'en-US', error => error.message, () => {}, {removeEventListener(){}}, ...imports.map(name => name === 'axios' ? api : {}))
 const strings = new Proxy({}, { get: (_, key) => () => key })
 function instance() {
  const vm = {...component.data(), $enableSharedProjects:true, $texts:{areas:strings, memberSearch:strings}, $emit:event=>events.push(event), $router:{push:route=>routes.push(route),replace:route=>routes.push(route)}}
@@ -26,7 +26,8 @@ assert.equal(vm.hasDraft,true)
 assert.deepEqual(vm.memberRows.map(m=>m.share),[50,50])
 vm.openMemberDialog();vm.selectedMembers=[{id:'friend'},{id:'other',displayName:'Other'},{id:'owner'}];vm.addMembers()
 assert.deepEqual(vm.newProject.members.map(m=>m.id),['friend','other'],'Deduplicate selected members and never add the creator twice')
-assert.deepEqual(vm.memberRows.map(m=>[m.id,m.share]),[['owner',33],['friend',34],['other',33]],'Preview matches server whole-percent remainder order')
+assert.deepEqual(vm.memberRows.map(m=>[m.id,m.share]),[['owner',33.33],['friend',33.34],['other',33.33]],'Preview matches server basis-point remainder order')
+assert.equal(vm.memberRows.reduce((sum,m)=>sum+m.shareBasisPoints,0),10000,'Preview basis points sum to exactly 10000')
 assert.equal(writes.length,0,'Adding draft members must not persist the area')
 vm.removeMember('other')
 await vm.createProject()

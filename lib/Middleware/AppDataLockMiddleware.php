@@ -7,6 +7,7 @@ namespace OCA\CoBudget\Middleware;
 use OCA\CoBudget\Controller\AdminBackupController;
 use OCA\CoBudget\Controller\ApiV1Controller;
 use OCA\CoBudget\Controller\BackupController;
+use OCA\CoBudget\Controller\UserController;
 use OCA\CoBudget\Exception\ApiV1HttpException;
 use OCA\CoBudget\Exception\AppBusyException;
 use OCA\CoBudget\Service\ApiV1AuthService;
@@ -30,8 +31,9 @@ class AppDataLockMiddleware extends Middleware {
 			// floods cannot contend with Nextcloud locks or backup/restore exclusive locks.
 			return;
 		}
-		$exclusive = ($controller instanceof BackupController || $controller instanceof AdminBackupController)
-			&& in_array($methodName, ['create', 'restore'], true);
+		$exclusive = (($controller instanceof BackupController || $controller instanceof AdminBackupController)
+			&& in_array($methodName, ['create', 'restore'], true))
+			|| ($controller instanceof UserController && $methodName === 'resetAll');
 		// GETs can perform lazy normalization, so they participate as well.
 		$this->lock->enter($exclusive);
 		$this->entered = true;

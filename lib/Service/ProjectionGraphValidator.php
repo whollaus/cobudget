@@ -93,6 +93,24 @@ final class ProjectionGraphValidator {
 				if (self::nullableId($entry['workspace_id'] ?? null) !== $projectWorkspaceId) {
 					self::issue($issues, 'shared_workspace_mismatch', 'cobudget_entries', $entryId, 'Eine gemeinsame Quellzahlung liegt nicht im Workspace ihres Bereichs.');
 				}
+				if ((string)($entry['type'] ?? '') === 'transfer') {
+					$splitUserId = trim((string)($entry['split_user_id'] ?? ''));
+					if ($splitUserId === '' || $splitUserId === $userId) {
+						self::issue($issues, 'invalid_transfer_participants', 'cobudget_entries', $entryId, 'Eine interne Zahlung benoetigt zwei unterschiedliche Bereichsmitglieder.');
+					}
+					if (!self::boolValue($entry['is_settled'] ?? false)) {
+						if ($userId === '' || !isset($members[self::memberKey($projectId, $userId)])) {
+							self::issue($issues, 'shared_payer_not_member', 'cobudget_entries', $entryId, 'Der Absender einer internen Zahlung ist kein Bereichsmitglied.');
+						}
+						if ($splitUserId === '' || !isset($members[self::memberKey($projectId, $splitUserId)])) {
+							self::issue($issues, 'transfer_recipient_not_member', 'cobudget_entries', $entryId, 'Der Empfaenger einer internen Zahlung ist kein Bereichsmitglied.');
+						}
+					}
+					if (($sharesByEntry[$entryId] ?? []) !== []) {
+						self::issue($issues, 'transfer_has_shares', 'cobudget_entries', $entryId, 'Eine interne Zahlung darf keine gespeicherte Aufteilung besitzen.');
+					}
+					continue;
+				}
 				if (
 					!self::boolValue($entry['is_settled'] ?? false)
 					&& ($userId === '' || !isset($members[self::memberKey($projectId, $userId)]))
@@ -116,7 +134,7 @@ final class ProjectionGraphValidator {
 			}
 
 			$source = $entries[$sourceEntryId] ?? null;
-			if ($source === null || (string)($source['entry_kind'] ?? '') !== 'shared') {
+			if ($source === null || (string)($source['entry_kind'] ?? '') !== 'shared' || (string)($source['type'] ?? '') === 'transfer') {
 				self::issue($issues, 'invalid_projection_source', 'cobudget_entries', $entryId, 'Die Quelle einer persoenlichen Projektion fehlt oder ist nicht gemeinsam.');
 				continue;
 			}

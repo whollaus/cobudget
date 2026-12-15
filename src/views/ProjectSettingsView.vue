@@ -169,7 +169,7 @@
 										</div>
 									</th>
 									<td>
-										<NcInputField :id="`member-share-${member.id}`" :model-value="String(member.sharePercent)" class="share-input cobudget-native-field" type="number" min="0" max="100" step="1" inputmode="numeric" :label="`${$texts.areaSettings.share()}: ${member.displayName} (%)`" :aria-label="`${$texts.areaSettings.share()}: ${member.displayName} (%)`" label-outside :disabled="!canEditShares || busy" @update:model-value="member.sharePercent = $event; markShareEdited(member.id)" @blur="normalizeShareInput(member)" />
+										<NcInputField :id="`member-share-${member.id}`" :model-value="String(member.sharePercent)" class="share-input cobudget-native-field" type="number" min="0" max="100" step="0.01" inputmode="decimal" :label="`${$texts.areaSettings.share()}: ${member.displayName} (%)`" :aria-label="`${$texts.areaSettings.share()}: ${member.displayName} (%)`" label-outside :disabled="!canEditShares || busy" @update:model-value="member.sharePercent = $event; markShareEdited(member.id)" @blur="normalizeShareInput(member)" />
 									</td>
 								</tr>
 							</tbody>
@@ -724,21 +724,25 @@ export default {
 			} finally { if (sequence === this.projectSaveSequence) this.savingProject = false; }
 		},
 			percentToBasisPoints(value) {
-				return this.normalizeSharePercent(value) * 100;
-			},
-			normalizeSharePercent(value) {
-				const percent = Number(value);
+				const normalizedText = typeof value === 'string' ? value.trim().replace(',', '.') : value;
+				if (normalizedText === '' || normalizedText === null || normalizedText === undefined) {
+					return 0;
+				}
+				const percent = Number(normalizedText);
 				if (!Number.isFinite(percent)) {
 					return 0;
 				}
-				return Math.max(0, Math.min(100, Math.round(percent)));
+				return Math.max(0, Math.min(10000, Math.round(percent * 100)));
+			},
+			normalizeSharePercent(value) {
+				return this.percentToBasisPoints(value) / 100;
 			},
 			basisPointsToPercent(value) {
-				return this.normalizeSharePercent((parseInt(value, 10) || 0) / 100);
+				return Math.max(0, Math.min(10000, parseInt(value, 10) || 0)) / 100;
 			},
 			formatSharePercent(basisPoints) {
 				const value = Number(basisPoints) / 100;
-				return value.toLocaleString(getAppLocale(), { maximumFractionDigits: 0 });
+				return value.toLocaleString(getAppLocale(), { maximumFractionDigits: 2 });
 			},
 			normalizeShareInput(member) {
 				member.sharePercent = this.normalizeSharePercent(member.sharePercent);
@@ -754,14 +758,14 @@ export default {
 				if (count === 0) {
 					return;
 				}
-				const base = Math.floor(100 / count);
-				let remainder = 100 - base * count;
+				const baseBasisPoints = Math.floor(10000 / count);
+				let remainder = 10000 - baseBasisPoints * count;
 				this.shareRows = this.shareRows.map(member => {
-					const sharePercent = base + (remainder > 0 ? 1 : 0);
+					const shareBasisPoints = baseBasisPoints + (remainder > 0 ? 1 : 0);
 					remainder -= remainder > 0 ? 1 : 0;
 					return {
 						...member,
-						sharePercent
+						sharePercent: shareBasisPoints / 100
 					};
 				});
 				this.editedShareUserIds = [];
@@ -776,20 +780,19 @@ export default {
 			const used = this.shareRows
 				.filter(member => this.editedShareUserIds.includes(member.id))
 				.reduce((sum, member) => sum + this.percentToBasisPoints(member.sharePercent), 0);
-				const remaining = Math.max(0, 10000 - used);
-				const remainingPercent = Math.round(remaining / 100);
-				const base = Math.floor(remainingPercent / untouched.length);
-				let remainder = remainingPercent - base * untouched.length;
+				const remainingBasisPoints = Math.max(0, 10000 - used);
+				const baseBasisPoints = Math.floor(remainingBasisPoints / untouched.length);
+				let remainder = remainingBasisPoints - baseBasisPoints * untouched.length;
 				const untouchedIds = new Set(untouched.map(member => member.id));
 				this.shareRows = this.shareRows.map(member => {
 					if (!untouchedIds.has(member.id)) {
 						return member;
 					}
-					const sharePercent = base + (remainder > 0 ? 1 : 0);
+					const shareBasisPoints = baseBasisPoints + (remainder > 0 ? 1 : 0);
 					remainder -= remainder > 0 ? 1 : 0;
 					return {
 						...member,
-						sharePercent
+						sharePercent: shareBasisPoints / 100
 					};
 				});
 			},

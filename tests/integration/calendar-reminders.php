@@ -184,7 +184,7 @@ $db->beginTransaction();try{
  (new ReflectionProperty($changes,'pushQueue'))->setValue($changes,null);
  $notifications=new class extends \OCA\CoBudget\Service\ProjectNotificationService {
   public function __construct(){}
-  public function notifyEntryCreated(int $projectId,int $workspaceId,int $entryId,string $actorUserId,string $entryUserId,string $type,int $amountCents,string $currency,string $description=''):void{}
+  public function notifyEntryCreated(int $projectId,int $workspaceId,int $entryId,string $actorUserId,string $entryUserId,string $type,int $amountCents,string $currency,string $description='',string $transferRecipientUserId=''):void{}
  };
  $controllerFor=static function(string $actor,int $workspace,string $class=\OCA\CoBudget\Controller\EntryController::class)use($session,$users,$notifications){
   $session->setUser($users->get($actor));

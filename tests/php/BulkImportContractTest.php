@@ -256,6 +256,10 @@ namespace CoBudget\Tests {
 		public function lower(string $expression): string {
 			return 'LOWER(' . $expression . ')';
 		}
+
+		public function min(string $expression): string {
+			return 'MIN(' . $expression . ')';
+		}
 	}
 
 	final class BulkImportTestQueryBuilder implements IQueryBuilder {
@@ -271,6 +275,7 @@ namespace CoBudget\Tests {
 		private array $sets = [];
 		private array $params = [];
 		private ?int $limit = null;
+		private ?int $offset = null;
 
 		public function __construct(private BulkImportTestDatabase $db) {
 		}
@@ -281,9 +286,18 @@ namespace CoBudget\Tests {
 			return $this;
 		}
 
-		public function selectAlias(string $expression, string $alias): self {
+		public function selectDistinct(string ...$columns): self {
 			$this->mode = 'select';
-			$this->select = [$expression . ' AS ' . $alias];
+			$this->select = ['DISTINCT ' . implode(', ', $columns === [] ? ['*'] : $columns)];
+			return $this;
+		}
+
+		public function selectAlias(string $expression, string $alias): self {
+			if ($this->mode !== 'select') {
+				$this->mode = 'select';
+				$this->select = [];
+			}
+			$this->select[] = $expression . ' AS ' . $alias;
 			return $this;
 		}
 
@@ -306,6 +320,11 @@ namespace CoBudget\Tests {
 
 		public function values(array $values): self {
 			$this->values = $values;
+			return $this;
+		}
+
+		public function setValue(string $column, string $value): self {
+			$this->values[$column] = $value;
 			return $this;
 		}
 
@@ -383,6 +402,11 @@ namespace CoBudget\Tests {
 			return $this;
 		}
 
+		public function setFirstResult(int $offset): self {
+			$this->offset = $offset;
+			return $this;
+		}
+
 		public function forUpdate(): self {
 			return $this;
 		}
@@ -435,6 +459,10 @@ namespace CoBudget\Tests {
 			return $column . ' LIKE ' . $value;
 		}
 
+		public function iLike(string $column, string $value): string {
+			return 'LOWER(' . $column . ') LIKE LOWER(' . $value . ')';
+		}
+
 		public function in(string $column, string $placeholder): string {
 			if ($placeholder === '__EMPTY_ARRAY__') {
 				return '1 = 0';
@@ -484,6 +512,26 @@ namespace CoBudget\Tests {
 			return $name;
 		}
 
+		public function createParameter(string $key): string {
+			$name = ':' . ltrim($key, ':');
+			if (!array_key_exists($name, $this->params)) {
+				$this->params[$name] = [null, \PDO::PARAM_NULL];
+			}
+			return $name;
+		}
+
+		public function setParameter(string $key, mixed $value, int $type = \PDO::PARAM_STR): self {
+			$name = ':' . ltrim($key, ':');
+			if ($type === \PDO::PARAM_BOOL) {
+				$this->params[$name] = [$value ? 1 : 0, \PDO::PARAM_INT];
+			} elseif ($type === \PDO::PARAM_NULL || $value === null) {
+				$this->params[$name] = [null, \PDO::PARAM_NULL];
+			} else {
+				$this->params[$name] = [$value, $type];
+			}
+			return $this;
+		}
+
 		public function getSQL(): string {
 			return $this->buildSQL();
 		}
@@ -494,6 +542,10 @@ namespace CoBudget\Tests {
 
 		public function executeStatement(): int {
 			return $this->prepareAndExecute()->rowCount();
+		}
+
+		public function getLastInsertId(): int {
+			return (int)$this->db->lastInsertId();
 		}
 
 		private function prepareAndExecute(): \PDOStatement {
@@ -546,12 +598,16 @@ namespace CoBudget\Tests {
 			if ($this->limit !== null) {
 				$sql .= ' LIMIT ' . $this->limit;
 			}
+			if ($this->offset !== null) {
+				$sql .= ' OFFSET ' . $this->offset;
+			}
 			return $sql;
 		}
 	}
 
 	final class BulkImportTestDatabase implements IDBConnection {
 		public \PDO $pdo;
+		private int $txDepth = 0;
 
 		public function __construct() {
 			$this->pdo = new \PDO('sqlite::memory:', null, null, [\PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION]);
@@ -573,25 +629,57 @@ namespace CoBudget\Tests {
 		}
 
 		public function beginTransaction(): void {
-			$this->pdo->beginTransaction();
+			if ($this->txDepth === 0) {
+				$this->pdo->beginTransaction();
+			} else {
+				$this->pdo->exec('SAVEPOINT sp_' . $this->txDepth);
+			}
+			$this->txDepth++;
 		}
 
 		public function commit(): void {
-			$this->pdo->commit();
+			if ($this->txDepth <= 0) {
+				return;
+			}
+			$this->txDepth--;
+			if ($this->txDepth === 0) {
+				$this->pdo->commit();
+			} else {
+				$this->pdo->exec('RELEASE SAVEPOINT sp_' . $this->txDepth);
+			}
 		}
 
 		public function rollBack(): void {
-			if ($this->pdo->inTransaction()) {
-				$this->pdo->rollBack();
+			if ($this->txDepth <= 0) {
+				if ($this->pdo->inTransaction()) {
+					$this->pdo->rollBack();
+				}
+				return;
+			}
+			$this->txDepth--;
+			if ($this->txDepth === 0) {
+				if ($this->pdo->inTransaction()) {
+					$this->pdo->rollBack();
+				}
+			} else {
+				$this->pdo->exec('ROLLBACK TO SAVEPOINT sp_' . $this->txDepth);
 			}
 		}
 
 		public function inTransaction(): bool {
-			return $this->pdo->inTransaction();
+			return $this->txDepth > 0 && $this->pdo->inTransaction();
 		}
 
 		public function lastInsertId(?string $sequenceName = null): string|int {
 			return $this->pdo->lastInsertId();
+		}
+
+		public function getDatabaseProvider(): string {
+			return 'sqlite';
+		}
+
+		public function escapeLikeParameter(string $param): string {
+			return strtr($param, ['\\' => '\\\\', '%' => '\\%', '_' => '\\_']);
 		}
 	}
 
@@ -683,6 +771,9 @@ namespace CoBudget\Tests {
 		public function acquireLock(string $path, int $type): void {
 		}
 
+		public function changeLock(string $path, int $type): void {
+		}
+
 		public function releaseLock(string $path, int $type): void {
 		}
 	}
@@ -711,8 +802,9 @@ namespace CoBudget\Tests {
 			int $amountCents,
 			string $currency,
 			string $description = '',
+			string $transferRecipientUserId = '',
 		): void {
-			$this->calls[] = [$projectId, $workspaceId, $entryId, $actorUserId, $entryUserId, $type, $amountCents, $currency, $description];
+			$this->calls[] = [$projectId, $workspaceId, $entryId, $actorUserId, $entryUserId, $type, $amountCents, $currency, $description, $transferRecipientUserId];
 		}
 	}
 

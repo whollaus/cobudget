@@ -31,7 +31,7 @@
 						<thead><tr><th scope="col">{{ $texts.areaSettings.member() }}</th><th scope="col" class="member-share">{{ $texts.areaSettings.share() }} (%)</th><th scope="col"><span class="hidden-visually">{{ $texts.common.edit() }}</span></th></tr></thead>
 						<tbody><tr v-for="member in memberRows" :key="member.id">
 							<th scope="row"><div class="member-info"><MemberIdentity :user-id="member.id" :display-name="member.displayName" :size="32" /><NcChip v-if="member.id === currentUser.uid" :text="$texts.areaSettings.areaAdmin()" no-close variant="secondary" /></div></th>
-							<td class="member-share">{{ member.share }}%</td>
+							<td class="member-share">{{ formatSharePercent(member.shareBasisPoints) }}%</td>
 							<td><NcButton v-if="member.id !== currentUser.uid" variant="tertiary" type="button" :disabled="creatingProject" :aria-label="$texts.memberSearch.removeMember(member.displayName)" :title="$texts.memberSearch.removeMember(member.displayName)" @click="removeMember(member.id)"><template #icon><DeleteIcon :size="20" /></template></NcButton></td>
 						</tr></tbody>
 					</table>
@@ -73,6 +73,7 @@ import DialogTransition from '../components/DialogTransition.vue'
 import axios from '../services/http'
 import { generateUrl } from '@nextcloud/router'
 import { getCurrentUser } from '@nextcloud/auth'
+import { getAppLocale } from '../utils/formatMoney'
 import { extractError, showToast } from '../services/notifications'
 import ReportPeriodPicker from '../components/ReportPeriodPicker.vue'
 import AppPageHeader from '../components/AppPageHeader.vue'
@@ -114,12 +115,15 @@ export default {
 		},
 		memberRows() {
 			// The server appends the creator after the selected members and assigns
-			// remaining whole percentages in that order (WorkspaceAwareTrait).
+			// remaining basis points (0.01%) in that order (WorkspaceAwareTrait).
 			const members = this.$enableSharedProjects ? this.newProject.members.filter(m => m.id !== this.currentUser.uid) : []
 			const ordered = [...members, { id: this.currentUser.uid, displayName: this.currentUser.displayName || this.currentUser.uid }]
-			const base = Math.floor(100 / ordered.length)
-			const remainder = 100 % ordered.length
-			const rows = ordered.map((member, index) => ({ ...member, share: base + (index < remainder ? 1 : 0) }))
+			const base = Math.floor(10000 / ordered.length)
+			const remainder = 10000 % ordered.length
+			const rows = ordered.map((member, index) => {
+				const shareBasisPoints = base + (index < remainder ? 1 : 0)
+				return { ...member, shareBasisPoints, share: shareBasisPoints / 100 }
+			})
 			return [rows.at(-1), ...rows.slice(0, -1)]
 		},
 	},
@@ -135,6 +139,10 @@ export default {
 		return this.askDiscard()
 	},
 	methods: {
+		formatSharePercent(basisPoints) {
+			const value = Number(basisPoints) / 100
+			return value.toLocaleString(getAppLocale(), { maximumFractionDigits: 2 })
+		},
 		onBeforeUnload(event) {
 			if (!this.leaveAllowed && (this.hasDraft || this.creatingProject)) { event.preventDefault(); event.returnValue = '' }
 		},

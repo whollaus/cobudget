@@ -270,6 +270,8 @@ class BackupService {
 			'income_share_cents',
 			'balance_cents',
 			'share_basis_points',
+			'transfer_sent_cents',
+			'transfer_received_cents',
 		],
 		'cobudget_settlement_transfers' => [
 			'id',
@@ -479,6 +481,9 @@ class BackupService {
 		'hidden_payment_partners' => '[]',
 		'hidden_workspaces' => '[]',
 	];
+
+	private ?string $activeRestoreLock = null;
+	private bool $restoreShutdownRegistered = false;
 
 	public function __construct(
 		private IDBConnection $db,
@@ -826,35 +831,38 @@ class BackupService {
 				throw new \InvalidArgumentException('Benutzer wurde nicht gefunden.');
 			}
 
+			$this->assertPersonalImportTargetIsEmpty($userId);
+
+			$archive = $this->readBackupArchive($this->getBackupFileFromFolder($userId, $fileName, $folderOverride, self::USER_EXPORT_FILE_PATTERN));
+			$this->assertBackupArchive($archive, 'user');
+
+			$sourceUserId = trim((string)($archive['manifest']['user_id'] ?? ($archive['manifest']['users'][0] ?? '')));
+			if ($sourceUserId === '') {
+				throw new \InvalidArgumentException('Persönlicher Export enthält keinen Quellbenutzer.');
+			}
+
+			$userMap = $sourceUserId !== $userId ? [$sourceUserId => $userId] : [];
+			$this->assertLookupHierarchyConsistency($archive['tables']);
+			$tables = $this->preparePersonalImportTables($archive['tables'], $userId, $sourceUserId);
+			$settings = [$userId => $this->normalizeUserSettings(
+				$this->applyUserMapToSettings([$sourceUserId => is_array($archive['settings']) ? $archive['settings'] : []], $userMap)[$userId] ?? [],
+				$tables,
+				$userId
+			)];
+
+			$this->assertPersonalImportContainsOnlyUser($tables, $userId);
+			$this->assertReferencedUsersExist($tables, [$userId]);
+			$this->assertBackupInternalReferences($tables);
+			$this->assertLookupHierarchyConsistency($tables);
+			$this->assertProjectCategoryVisibilityConsistency($tables);
+			$this->assertProjectMemberConsistency($tables);
+
 			$restoreLock = $this->acquireRestoreLock();
 			if ($restoreLock === null) {
 				throw new \RuntimeException('Es läuft bereits eine CoBudget-Wiederherstellung. Bitte später erneut versuchen.');
 			}
 
 			try {
-				$archive = $this->readBackupArchive($this->getBackupFileFromFolder($userId, $fileName, $folderOverride, self::USER_EXPORT_FILE_PATTERN));
-				$this->assertBackupArchive($archive, 'user');
-
-				$sourceUserId = trim((string)($archive['manifest']['user_id'] ?? ($archive['manifest']['users'][0] ?? '')));
-				if ($sourceUserId === '') {
-					throw new \InvalidArgumentException('Persönlicher Export enthält keinen Quellbenutzer.');
-				}
-
-				$userMap = $sourceUserId !== $userId ? [$sourceUserId => $userId] : [];
-				$this->assertLookupHierarchyConsistency($archive['tables']);
-				$tables = $this->preparePersonalImportTables($archive['tables'], $userId, $sourceUserId);
-				$settings = [$userId => $this->normalizeUserSettings(
-					$this->applyUserMapToSettings([$sourceUserId => is_array($archive['settings']) ? $archive['settings'] : []], $userMap)[$userId] ?? [],
-					$tables,
-					$userId
-				)];
-
-				$this->assertPersonalImportContainsOnlyUser($tables, $userId);
-				$this->assertReferencedUsersExist($tables, [$userId]);
-				$this->assertBackupInternalReferences($tables);
-				$this->assertLookupHierarchyConsistency($tables);
-				$this->assertProjectCategoryVisibilityConsistency($tables);
-				$this->assertProjectMemberConsistency($tables);
 				$this->assertPersonalImportTargetIsEmpty($userId);
 
 				$safetyBackup = $this->createBackup($userId, null, $this->getSafetyBackupRetentionCount($userId));
@@ -896,26 +904,26 @@ class BackupService {
 		try {
 			$this->assertFullBackupStorageAdmin($storageUserId);
 
+			$archive = $this->readBackupArchive($this->getBackupFileFromFolder($storageUserId, $fileName, $folderOverride, self::FULL_BACKUP_FILE_PATTERN));
+			$this->assertBackupArchive($archive, 'system');
+
+			$userMap = $this->normalizeUserMap($userMap);
+			$tables = $this->applyUserMapToTables($archive['tables'], $userMap);
+			$tables = $this->detachDeletedBudgetGoals($tables);
+			$settings = $this->applyUserMapToSettings($this->normalizeFullSettings($archive['settings'], $tables), $userMap);
+			$settings = $this->completeRestoreSettingsForTableUsers($settings, $tables);
+			$this->assertReferencedUsersExist($tables, array_keys($settings));
+			$this->assertBackupInternalReferences($tables);
+			$this->assertLookupHierarchyConsistency($tables);
+			$this->assertProjectCategoryVisibilityConsistency($tables);
+			$this->assertProjectMemberConsistency($tables);
+
 			$restoreLock = $this->acquireRestoreLock();
 			if ($restoreLock === null) {
 				throw new \RuntimeException('Es läuft bereits eine CoBudget-Wiederherstellung. Bitte später erneut versuchen.');
 			}
 
 			try {
-				$archive = $this->readBackupArchive($this->getBackupFileFromFolder($storageUserId, $fileName, $folderOverride, self::FULL_BACKUP_FILE_PATTERN));
-				$this->assertBackupArchive($archive, 'system');
-
-				$userMap = $this->normalizeUserMap($userMap);
-				$tables = $this->applyUserMapToTables($archive['tables'], $userMap);
-				$tables = $this->detachDeletedBudgetGoals($tables);
-				$settings = $this->applyUserMapToSettings($this->normalizeFullSettings($archive['settings'], $tables), $userMap);
-				$settings = $this->completeRestoreSettingsForTableUsers($settings, $tables);
-				$this->assertReferencedUsersExist($tables, array_keys($settings));
-				$this->assertBackupInternalReferences($tables);
-				$this->assertLookupHierarchyConsistency($tables);
-				$this->assertProjectCategoryVisibilityConsistency($tables);
-				$this->assertProjectMemberConsistency($tables);
-
 				$safetyBackup = $this->createFullBackup($storageUserId, $folderOverride, $this->getSafetyBackupRetentionCount($storageUserId));
 
 				$this->db->beginTransaction();
@@ -988,11 +996,30 @@ class BackupService {
 					'configvalue' => $qb->createNamedParameter($lockValue),
 				]);
 			$qb->executeStatement();
+			$this->activeRestoreLock = $lockValue;
+			$this->registerRestoreLockShutdownCleanup();
 
 			return $lockValue;
 		} catch (\Throwable $e) {
 			return null;
 		}
+	}
+
+	private function registerRestoreLockShutdownCleanup(): void {
+		if ($this->restoreShutdownRegistered) {
+			return;
+		}
+		$this->restoreShutdownRegistered = true;
+		register_shutdown_function(function (): void {
+			if ($this->activeRestoreLock === null) {
+				return;
+			}
+			try {
+				$this->releaseRestoreLock($this->activeRestoreLock);
+			} catch (\Throwable) {
+				// Best-effort cleanup; TTL remains as a fallback if DB connection is already gone.
+			}
+		});
 	}
 
 	private function deleteStaleRestoreLock(int $now): void {
@@ -1007,13 +1034,19 @@ class BackupService {
 	}
 
 	private function releaseRestoreLock(string $lockValue): void {
-		$qb = $this->db->getQueryBuilder();
-		$qb->delete('preferences')
-			->where($qb->expr()->eq('userid', $qb->createNamedParameter(self::RESTORE_LOCK_USER)))
-			->andWhere($qb->expr()->eq('appid', $qb->createNamedParameter('cobudget')))
-			->andWhere($qb->expr()->eq('configkey', $qb->createNamedParameter(self::RESTORE_LOCK_KEY)))
-			->andWhere($qb->expr()->eq('configvalue', $qb->createNamedParameter($lockValue)));
-		$qb->executeStatement();
+		try {
+			$qb = $this->db->getQueryBuilder();
+			$qb->delete('preferences')
+				->where($qb->expr()->eq('userid', $qb->createNamedParameter(self::RESTORE_LOCK_USER)))
+				->andWhere($qb->expr()->eq('appid', $qb->createNamedParameter('cobudget')))
+				->andWhere($qb->expr()->eq('configkey', $qb->createNamedParameter(self::RESTORE_LOCK_KEY)))
+				->andWhere($qb->expr()->eq('configvalue', $qb->createNamedParameter($lockValue)));
+			$qb->executeStatement();
+		} finally {
+			if ($this->activeRestoreLock === $lockValue) {
+				$this->activeRestoreLock = null;
+			}
+		}
 	}
 
 	private function writeBackupZip(string $tempFile, string $userId, int $createdAt): void {
@@ -1396,6 +1429,14 @@ class BackupService {
 		$normalized['backup_storage_folder'] = $this->normalizePersonalExportFolder(
 			(string)($normalized['backup_storage_folder'] ?? self::DEFAULT_PERSONAL_EXPORT_FOLDER)
 		);
+		$normalized['backup_schedule'] = $this->normalizeSchedule(
+			(string)($normalized['backup_schedule'] ?? self::DEFAULT_BACKUP_SCHEDULE)
+		);
+		$retentionRaw = trim((string)($normalized['backup_retention_count'] ?? (string)self::DEFAULT_RETENTION_COUNT));
+		if ($retentionRaw === '' || preg_match('/^\d+$/', $retentionRaw) !== 1) {
+			throw new \InvalidArgumentException('Anzahl der Backups muss zwischen 1 und 100 liegen');
+		}
+		$normalized['backup_retention_count'] = (string)$this->normalizeRetentionCount($retentionRaw);
 
 		if (!array_key_exists('enable_workspaces', $settings) && $this->backupContainsUserManagedWorkspaces($tables, $userId)) {
 			$normalized['enable_workspaces'] = 'yes';
@@ -2368,6 +2409,9 @@ class BackupService {
 	}
 
 	private function personalImportEntryShareCents(array $entry, string $sourceUserId, array $memberSharesByProject, array $storedEntryShares = []): ?int {
+		if ((string)($entry['type'] ?? '') === 'transfer') {
+			return null;
+		}
 		$amountCents = $this->backupAmountCents($entry);
 		if ($amountCents <= 0) {
 			return null;
@@ -2773,7 +2817,12 @@ class BackupService {
 				$mapColumn('project_id', 'cobudget_projects');
 				$mapColumn('workspace_id', 'cobudget_workspaces');
 			})(),
-			'cobudget_settlement_balances', 'cobudget_settlement_transfers' => $mapColumn('settlement_id', 'cobudget_settlements'),
+			'cobudget_settlement_balances' => (function () use (&$row, $mapColumn): void {
+				$mapColumn('settlement_id', 'cobudget_settlements');
+				$row['transfer_sent_cents'] ??= 0;
+				$row['transfer_received_cents'] ??= 0;
+			})(),
+			'cobudget_settlement_transfers' => $mapColumn('settlement_id', 'cobudget_settlements'),
 			'cobudget_budget_goals' => (function () use (&$row, $mapColumn, $idMaps): void {
 				$mapColumn('workspace_id', 'cobudget_workspaces');
 				$row['criteria_json'] = $this->remapBudgetCriteriaJson($row['criteria_json'] ?? '{}', $idMaps['cobudget_projects'], $idMaps['cobudget_categories']);

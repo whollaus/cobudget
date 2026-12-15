@@ -27,12 +27,44 @@ final class RecurringPaymentService {
 		$dueCutoff = $this->recurrenceDueCutoff($now);
 		$qb->select('e.id', 'e.project_id', 'e.entry_kind')
 			->from('cobudget_entries', 'e')
+			->leftJoin('e', 'cobudget_projects', 'project', $qb->expr()->eq('e.project_id', 'project.id'))
 			->leftJoin('e', 'cobudget_members', 'former_member', $qb->expr()->andX(
 				$qb->expr()->eq('e.entry_kind', $qb->createNamedParameter('shared')),
 				$qb->expr()->eq('e.project_id', 'former_member.project_id'),
 				$qb->expr()->like('former_member.user_id', $qb->createNamedParameter(ParticipantService::FORMER_PREFIX . '%'))
 			))
+			->leftJoin('e', 'cobudget_members', 'payer_member', $qb->expr()->andX(
+				$qb->expr()->eq('e.entry_kind', $qb->createNamedParameter('shared')),
+				$qb->expr()->eq('e.project_id', 'payer_member.project_id'),
+				$qb->expr()->eq('e.user_id', 'payer_member.user_id')
+			))
+			->leftJoin('e', 'cobudget_members', 'split_member', $qb->expr()->andX(
+				$qb->expr()->eq('e.entry_kind', $qb->createNamedParameter('shared')),
+				$qb->expr()->eq('e.project_id', 'split_member.project_id'),
+				$qb->expr()->eq('e.split_user_id', 'split_member.user_id')
+			))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->isNull('e.project_id'),
+				$qb->expr()->andX(
+					$qb->expr()->isNotNull('project.id'),
+					$qb->expr()->eq('project.is_archived', $qb->createNamedParameter(false, IQueryBuilder::PARAM_BOOL))
+				)
+			))
 			->andWhere($qb->expr()->isNull('former_member.id'))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->isNull('e.entry_kind'),
+				$qb->expr()->neq('e.entry_kind', $qb->createNamedParameter('shared')),
+				$qb->expr()->isNotNull('payer_member.id')
+			))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->isNull('e.entry_kind'),
+				$qb->expr()->neq('e.entry_kind', $qb->createNamedParameter('shared')),
+				$qb->expr()->isNull('e.split_mode'),
+				$qb->expr()->neq('e.split_mode', $qb->createNamedParameter('single_user')),
+				$qb->expr()->isNull('e.split_user_id'),
+				$qb->expr()->eq('e.split_user_id', $qb->createNamedParameter('')),
+				$qb->expr()->isNotNull('split_member.id')
+			))
 			->andWhere($qb->expr()->isNotNull('e.recurrence_interval'))
 			->andWhere($qb->expr()->lte('e.recurrence_next_date', $qb->createNamedParameter($dueCutoff, IQueryBuilder::PARAM_INT)))
 			->orderBy('e.recurrence_next_date', 'ASC')->addOrderBy('e.id', 'ASC');

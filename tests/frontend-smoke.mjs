@@ -711,21 +711,22 @@ assertContains(addEntryModal, 'pattern="[0-9.,+*\\/\\-]*"', 'AddEntryModal uses 
 assertContains(addEntryModal, ".replace(/^-+/, '')", 'AddEntryModal removes only leading minus signs from amount input')
 assertContains(addEntryModal, 'class="amount-currency-prefix"', 'AddEntryModal displays the configured currency inside the amount field')
 assertContains(addEntryModal, 'class="amount-value-wrap" @click="focusAmountInput"', 'AddEntryModal keeps the currency semantically attached to the amount input')
-assertContains(addEntryModal, 'v-if="$enableIncomes && isWideViewport"', 'Desktop payment type stays in the header')
-assertContains(addEntryModal, 'v-if="$enableIncomes && !isWideViewport"', 'Narrow payment type moves into the scrolling form body')
+assertContains(addEntryModal, 'v-if="showEntryTypeField && isWideViewport"', 'Desktop payment type stays in the header')
+assertContains(addEntryModal, 'v-if="showEntryTypeField && !isWideViewport"', 'Narrow payment type moves into the scrolling form body')
+assertContains(addEntryModal, 'showEntryTypeField() {', 'Payment type visibility handles income and internal transfer options')
 assertContains(entryTypeField, '<label for="entry-type">{{ $texts.entry.paymentType() }}</label>', 'Payment type has a normal associated visible label')
 assertContains(entryTypeField, 'class="cobudget-native-select entry-type-select"', 'Payment type uses the same native field style as planning choices')
 assertContains(addEntryModal, '@update:model-value="selectEntryType"', 'Native payment choices use the reset-aware type switch')
 assertContains(addEntryModal, 'this.$refs.amountInput?.focus({ preventScroll: true });', 'Amount focus does not move the sidebar viewport')
 assertBefore(addEntryModal, "value: 'expense'", "value: 'income'", 'The common expense choice remains first')
-assertBefore(addEntryModal, '<EntryTypeField v-if="$enableIncomes && !isWideViewport"', 'class="amount-value-wrap"', 'Payment type precedes date and amount')
+assertBefore(addEntryModal, '<EntryTypeField v-if="showEntryTypeField && !isWideViewport"', 'class="amount-value-wrap"', 'Payment type precedes date and amount')
 assertBefore(addEntryModal, 'class="amount-currency-prefix"', 'ref="amountInput"', 'AddEntryModal keeps the currency to the left of the amount')
 assertNotContains(addEntryModal, 'class="form-group type-group core-type"', 'AddEntryModal removes the full-width type toggle row')
 assertContains(addEntryModal, 'setEntryType(type)', 'AddEntryModal has a reset-aware type switch')
 assertContains(addEntryModal, "this.entry.categoryName = ''", 'AddEntryModal clears category when switching type')
 assertContains(addEntryModal, "this.entry.paymentPartnerName = ''", 'AddEntryModal clears paymentPartner when switching type')
 assertContains(addEntryModal, "defaultType = 'expense'", 'AddEntryModal supports a default type when opened')
-assertContains(addEntryModal, "const resolvedDefaultType = defaultType === 'income' ? 'income' : 'expense';", 'AddEntryModal normalizes the default type')
+assertContains(addEntryModal, "const resolvedDefaultType = defaultType === 'income' ? 'income' : (defaultType === 'transfer' ? 'transfer' : 'expense');", 'AddEntryModal normalizes the default type')
 assertContains(addEntryModal, 'type: resolvedDefaultType,', 'AddEntryModal applies the default type to new entries')
 assertNotContains(addEntryModal, ':primary-menu-items=', 'Entry sidebar exposes one plain save action')
 assertNotContains(addEntryModal, '@primary-menu-click=', 'Entry sidebar removes split-save behavior')
@@ -752,12 +753,12 @@ assertContains(addEntryModal, 'retainedAreaDropdown,\n\t\t\t\t\t\t\ttrue', 'Entr
 assertContains(addEntryModal, ':primary-disabled="isSaveDisabled"', 'Entry sidebar applies the shared validity, loading, and change-state save guard')
 assertContains(addEntryModal, 'this.categories = sortCategoriesHierarchically([', 'Entry sidebar immediately reuses newly created categories')
 assertContains(addEntryModal, 'this.paymentPartners = [', 'Entry sidebar immediately reuses newly created payment partners')
-assertContains(addEntryModal, 'isSubscription: isExpense && this.entry.isSubscription', 'AddEntryModal keeps subscription Kennzeichen expense-only')
-assertContains(addEntryModal, 'isFixedCost: isExpense && this.entry.isFixedCost', 'AddEntryModal keeps fixed cost Kennzeichen expense-only')
-assertContains(addEntryModal, 'isChildRelated: this.entry.isChildRelated', 'AddEntryModal stores child Kennzeichen for income and expense entries')
-assertContains(addEntryModal, 'isImportant: this.entry.isImportant', 'AddEntryModal stores important Kennzeichen for income and expense entries')
-assertContains(addEntryModal, 'needsReview: this.entry.needsReview', 'AddEntryModal stores review Kennzeichen for income and expense entries')
-assertContains(addEntryModal, 'isTaxRelevant: this.entry.isTaxRelevant', 'AddEntryModal stores tax relevant Kennzeichen for income and expense entries')
+assertContains(addEntryModal, 'isSubscription: !isTransfer && isExpense && this.entry.isSubscription', 'AddEntryModal keeps subscription Kennzeichen expense-only')
+assertContains(addEntryModal, 'isFixedCost: !isTransfer && isExpense && this.entry.isFixedCost', 'AddEntryModal keeps fixed cost Kennzeichen expense-only')
+assertContains(addEntryModal, 'isChildRelated: !isTransfer && this.entry.isChildRelated', 'AddEntryModal stores child Kennzeichen for income and expense entries')
+assertContains(addEntryModal, 'isImportant: !isTransfer && this.entry.isImportant', 'AddEntryModal stores important Kennzeichen for income and expense entries')
+assertContains(addEntryModal, 'needsReview: !isTransfer && this.entry.needsReview', 'AddEntryModal stores review Kennzeichen for income and expense entries')
+assertContains(addEntryModal, 'isTaxRelevant: !isTransfer && this.entry.isTaxRelevant', 'AddEntryModal stores tax relevant Kennzeichen for income and expense entries')
 assertContains(addEntryModal, "this.formError = extractError(e, fallback)", 'AddEntryModal shows save API errors')
 assertContains(addEntryModal, "showRequestError(e, fallback, 'Failed to delete entry')", 'AddEntryModal shows delete API errors')
 assertContains(addEntryModal, 'this.$texts.entry.validAmountRequired()', 'AddEntryModal shows invalid amount validation')
@@ -815,7 +816,7 @@ assertNotContains(duplicateEntryBranch, 'entryDateFromSource', 'AddEntryModal do
 assertContains(addEntryModal, "categoryName: String(canonicalCategory.name || '').trim()", 'AddEntryModal records and renders the exact manually selected category')
 assertContains(addEntryModal, 'const categoryById = sourceCategoryId !== null', 'AddEntryModal reconciles an edited payment with the exact category returned by the scoped lookup')
 assertContains(addEntryModal, 'categoryByName || categoryById', 'AddEntryModal can recover a displayed subcategory when legacy entry data contains a mismatched id')
-assertContains(addEntryModal, 'let categoryId = normalizedPositiveId(this.entry.categoryId);', 'AddEntryModal saves the retained category id instead of resolving subcategories only by name')
+assertContains(addEntryModal, 'let categoryId = this.isTransfer ? null : normalizedPositiveId(this.entry.categoryId);', 'AddEntryModal saves the retained category id instead of resolving subcategories only by name')
 assertContains(addEntryModal, 'sortCategoriesHierarchically(catRes.data || [])', 'AddEntryModal keeps main categories and subcategories together')
 assertContains(categoryHierarchy, 'normalizedParentId(category) !== null', 'Category hierarchy utility identifies subcategories')
 assertContains(categoryHierarchy, "isSubcategory(category) ? `${subcategoryPrefix}${name}` : name", 'Category hierarchy utility provides concise main and subcategory choice labels')
@@ -852,8 +853,8 @@ assertContains(addEntryModal, '@media (hover: hover) and (pointer: fine) {\n\t.a
 assertContains(addEntryModal, '@container entry-form (min-width: 280px)', 'Date and amount share a row only when the form itself has room')
 assertContains(addEntryModal, 'core-amount', 'AddEntryModal amount remains in the required block')
 assertContains(addEntryModal, 'core-date', 'AddEntryModal date remains in the required block')
-assertBefore(addEntryModal, '<EntryTypeField v-if="$enableIncomes && !isWideViewport"', 'class="form-group date-col core-date"', 'Entry keyboard order follows title/type, date and amount')
-assertBefore(addEntryModal, '<EntryTypeField v-if="$enableIncomes && !isWideViewport"', 'ref="amountInput"', 'AddEntryModal places the type selector before the amount in keyboard order')
+assertBefore(addEntryModal, '<EntryTypeField v-if="showEntryTypeField && !isWideViewport"', 'class="form-group date-col core-date"', 'Entry keyboard order follows title/type, date and amount')
+assertBefore(addEntryModal, '<EntryTypeField v-if="showEntryTypeField && !isWideViewport"', 'ref="amountInput"', 'AddEntryModal places the type selector before the amount in keyboard order')
 assertContains(addEntryModal, '.core-description,\n.detail-tags {\n\tgrid-column: 1 / -1;', 'AddEntryModal gives description and the following labels row the full desktop width')
 assertNotContains(addEntryModal, '.core-description,\n.detail-tags {\n\tgrid-column: span 1;', 'AddEntryModal no longer places description and labels beside each other')
 assertContains(addEntryModal, 'v-if="$enableProjects && (entry.projectId || activeProjects.length > 0)"', 'Entry sidebar shows area selection only for an existing assignment or available active areas')
@@ -1154,7 +1155,8 @@ assertContains(projectDetail, '$texts.areaDetail.notSettled()', 'Project detail 
 assertContains(projectDetail, '$texts.areaDetail.areaTotalIncludingSettled', 'Project detail tooltip includes settled project totals')
 assertContains(projectDetail, "axios.get(generateUrl('/apps/cobudget/api/categories'), { params: { projectId: requestedProjectId } })", 'Project detail loads project-scoped category filters')
 assertContains(projectDetail, "axios.get(generateUrl('/apps/cobudget/api/payment-partners'), { params: { projectId: requestedProjectId } })", 'Project detail loads project-scoped contact filters')
-assertContains(projectDetail, "this.filters.type === 'income' ? 'income' : 'expense'", 'Project detail forwards income default type from filters')
+assertContains(projectDetail, "this.filters.type === 'income'", 'Project detail forwards income default type from filters')
+assertContains(projectDetail, "this.filters.type === 'transfer' && this.hasAdditionalProjectMembers ? 'transfer' : 'expense'", 'Project detail forwards transfer default type from shared area filters')
 assertContains(projectDetail, 'isChildRelated: isChildRelated', 'Project detail forwards child Kennzeichen filter')
 assertContains(projectDetail, 'isImportant: isImportant', 'Project detail forwards important Kennzeichen filter')
 assertContains(projectDetail, 'needsReview: needsReview', 'Project detail forwards review Kennzeichen filter')
@@ -1263,8 +1265,8 @@ assertContains(projectSettings, '$texts.areaSettings.areaAdminHint()', 'Area set
 assertContains(projectSettings, '$texts.areaSettings.soloMemberManagementLocked()', 'Project settings explains why a solo area must be empty before adding members')
 assertContains(projectSettings, '$texts.areaSettings.sharedMemberManagementLocked()', 'Project settings explains why a shared area must be settled before changing members')
 assertContains(projectSettings, 'shareRows', 'Project settings view stores editable member shares')
-assertContains(projectSettings, 'step="1"', 'Project settings share input uses whole percentage steps')
-assertContains(projectSettings, 'normalizeSharePercent', 'Project settings normalizes shares to whole percentages')
+assertContains(projectSettings, 'step="0.01"', 'Project settings share input uses two-decimal-place percentage steps')
+assertContains(projectSettings, 'normalizeSharePercent', 'Project settings normalizes shares to two-decimal-place basis points')
 assertContains(projectSettings, '$texts.areaSettings.splitEqually()', 'Project settings view offers an equal split quick action')
 assertContains(projectSettings, '$texts.areaSettings.distributeRemainder()', 'Project settings view offers a remainder distribution quick action')
 assertContains(projectSettings, "axios.put(generateUrl(`/apps/cobudget/api/projects/${requestProjectId}/shares`)", 'Project settings view saves member shares')
@@ -1633,7 +1635,8 @@ assertContains(entryDescriptionCell, 'this.entry.is_tax_relevant && this.enableT
 assertNotContains(entryDescriptionCell, 'project-chip', 'Area assignment does not add a desktop description chip')
 assertContains(entryDescriptionCell, 'class="mobile-primary-title"', 'EntryDescriptionCell gives every mobile payment a clear primary title')
 assertContains(entryDescriptionCell, 'return this.entry.category_name', 'Mobile payment titles always show category first')
-assertContains(entryDescriptionCell, 'v-if="entry.paymentPartner" class="mobile-payment-partner"', 'Payment partner has its own optional secondary line')
+assertContains(entryDescriptionCell, 'v-if="entry.type === \'transfer\' && transferParticipantsLabel" class="mobile-payment-partner"', 'Transfer entries render sender and recipient on their secondary mobile line')
+assertContains(entryDescriptionCell, 'v-else-if="entry.paymentPartner" class="mobile-payment-partner"', 'Payment partner has its own optional secondary line')
 assertContains(entryDescriptionCell, 'class="mobile-entry-icon"', 'Mobile payment icons keep one fixed position next to the text group')
 assertContains(entryDescriptionCell, 'color: var(--cobudget-text-muted, var(--color-text-maxcontrast));', 'EntryDescriptionCell uses theme-aware secondary text in light and dark modes')
 
@@ -2018,7 +2021,7 @@ assertContains(workspaceSettings, 'overscroll-behavior: none; transform: transla
 assertContains(read('src/services/folderPicker.js'), 'containPickerWheel', 'Folder picker registers non-passive wheel containment during picker sessions')
 
 const packageJson = JSON.parse(read('package.json'))
-if (packageJson.scripts?.['test:frontend-smoke'] !== 'node tests/frontend-smoke.mjs && node tests/startup-loading.mjs && node tests/notifications.mjs && node tests/tooltip-visibility.mjs && node tests/dialog-focus.mjs && node tests/sidebar-transition.mjs && node tests/fetch-json.mjs && node tests/http-timezone.mjs && node tests/annual-chart.mjs && node tests/annual-overview.mjs && node tests/mobile-reports.mjs && node tests/localization.mjs && node tests/master-data.mjs && node tests/workspace-settings.mjs && node tests/settings-confirmation.mjs && node tests/admin-settings.mjs && node tests/settings-folders.mjs && node tests/settings-autosave.mjs && node tests/area-settings.mjs && node tests/entry-member-selection.mjs && node tests/recurring-payments.mjs && node tests/keyboard-shortcuts.mjs && node tests/entry-lookups.mjs && node tests/area-create.mjs && node tests/area-settlement.mjs && node tests/area-confirmations.mjs && node tests/budget-form.mjs && node tests/budget-overview.mjs && node tests/area-overview.mjs && node tests/area-detail.mjs && node tests/mobile-payment-rows.mjs && node tests/settlement-overview.mjs && node tests/entry-history.mjs && node tests/payment-deletion.mjs && node tests/payment-summary.mjs && node tests/payment-filters.mjs && node tests/title-navigation.mjs && node tests/icons.mjs && node tests/reminder-organizer.mjs && node tests/api-token-settings.mjs') {
+if (packageJson.scripts?.['test:frontend-smoke'] !== 'node tests/frontend-smoke.mjs && node tests/startup-loading.mjs && node tests/notifications.mjs && node tests/tooltip-visibility.mjs && node tests/dialog-focus.mjs && node tests/sidebar-transition.mjs && node tests/fetch-json.mjs && node tests/http-timezone.mjs && node tests/annual-chart.mjs && node tests/annual-overview.mjs && node tests/mobile-reports.mjs && node tests/localization.mjs && node tests/master-data.mjs && node tests/workspace-settings.mjs && node tests/settings-confirmation.mjs && node tests/admin-settings.mjs && node tests/settings-folders.mjs && node tests/settings-autosave.mjs && node tests/area-settings.mjs && node tests/entry-member-selection.mjs && node tests/recurring-payments.mjs && node tests/keyboard-shortcuts.mjs && node tests/entry-lookups.mjs && node tests/area-create.mjs && node tests/area-settlement.mjs && node tests/area-confirmations.mjs && node tests/budget-form.mjs && node tests/budget-overview.mjs && node tests/area-overview.mjs && node tests/area-detail.mjs && node tests/mobile-payment-rows.mjs && node tests/settlement-overview.mjs && node tests/entry-history.mjs && node tests/payment-deletion.mjs && node tests/payment-summary.mjs && node tests/payment-filters.mjs && node tests/title-navigation.mjs && node tests/icons.mjs && node tests/reminder-organizer.mjs && node tests/api-token-settings.mjs && node tests/amount-calculator.mjs') {
 	failures.push('package.json is missing test:frontend-smoke script')
 }
 if (!/^\^7\./.test(packageJson.dependencies?.['@nextcloud/dialogs'] || '')) {
@@ -2030,6 +2033,50 @@ if (!/^\^3\./.test(packageJson.dependencies?.['@nextcloud/router'] || '')) {
 if (!/^\^7\./.test(packageJson.devDependencies?.['@nextcloud/webpack-vue-config'] || '')) {
 	failures.push('package.json must use the current @nextcloud/webpack-vue-config 7.x line')
 }
+
+// Internal transfers UI & print checks
+const paymentPrintSource = read('src/services/paymentPrint.js')
+const memberBalanceList = read('src/components/MemberBalanceList.vue')
+assertContains(addEntryModal, 'detail-transfer-recipient', 'AddEntryModal renders transfer To selector')
+assertContains(addEntryModal, 'transferParticipantsError', 'AddEntryModal validates sender !== recipient for internal transfers')
+assertContains(addEntryModal, 'showEntryTypeField', 'AddEntryModal gates type field via showEntryTypeField')
+assertContains(entryTypeField, "option.value === 'transfer'", 'EntryTypeField renders transfer icon and option styles')
+assertContains(entryTable, 'isTransferEntry(row.entry)', 'EntryTable formats internal transfers neutrally with sender -> recipient')
+assertContains(memberBalanceList, 'transferSentCents', 'MemberBalanceList displays sent internal transfer details')
+assertContains(memberBalanceList, 'transferReceivedCents', 'MemberBalanceList displays received internal transfer details')
+assertContains(paymentPrintSource, "else if (entry?.type === 'expense')", 'paymentPrint excludes internal transfers from income/expense group totals')
+assertContains(paymentPrintSource, 'transferSentCents', 'paymentPrint renders sent/received internal transfer meta in settlements')
+assertContains(paymentPrintSource, 'transferReceivedCents', 'paymentPrint renders received internal transfer meta in settlements')
+
+const { buildPaymentPrintGroups, createPaymentsPrintDocument } = await import(
+	`data:text/javascript;charset=utf-8,${encodeURIComponent(
+		paymentPrintSource
+			.replace("import { formatCalendarLabel } from '../utils/formatDate'", 'const formatCalendarLabel = (date) => date.toISOString().slice(0, 10)')
+			.replace("import { formatMoney as defaultFormatMoney, formatSignedMoney as defaultFormatSignedMoney, getAppLocale } from '../utils/formatMoney'", "const defaultFormatMoney = (v, c) => `${Number(v).toFixed(2)} ${c}`; const defaultFormatSignedMoney = (v, c) => `${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(2)} ${c}`; const getAppLocale = () => 'de-DE'")
+	)}`
+)
+const printEntries = [
+	{ id: 1, date: 1765792800, type: 'expense', amount_cents: 30000, personal_amount_cents: 10000, description: 'Einkauf', user_id: 'alice', user_display_name: 'Alice' },
+	{ id: 2, date: 1765792900, type: 'transfer', amount_cents: 10000, personal_amount_cents: 0, description: 'Pauschale', user_id: 'bob', user_display_name: 'Bob', split_user_id: 'alice', split_user_display_name: 'Alice' },
+]
+const printGroups = buildPaymentPrintGroups(printEntries, { sortBy: 'date', locale: 'de-DE' })
+const closing = printGroups.find(r => r.type === 'group-closing' && r.level === 'month')
+assertEqual(closing?.summary?.count, 2, 'Print group count includes transfer')
+assertEqual(closing?.summary?.expenseCents, 10000, 'Print group expenseCents excludes transfer amount')
+assertEqual(closing?.summary?.balanceCents, -10000, 'Print group balanceCents excludes transfer amount')
+const printHtml = createPaymentsPrintDocument({
+	title: 'WG',
+	entries: printEntries,
+	currency: 'EUR',
+	settlement: {
+		balances: [
+			{ userId: 'bob', displayName: 'Bob', paidCents: 0, fairShareCents: 10000, transferSentCents: 10000, transferReceivedCents: 0, balanceCents: 0, shareBasisPoints: 3333 },
+		],
+		transfers: [],
+	},
+})
+assertContains(printHtml, 'Bob → Alice', 'Printed row renders From -> To for internal transfers')
+assertContains(printHtml, 'Intern gesendet', 'Printed settlement balance renders sent internally detail')
 
 if (failures.length > 0) {
 	console.error('Frontend smoke checks failed:')

@@ -187,7 +187,11 @@ class RemindersJob extends TimedJob {
 	}
 
 	private function entryTypeLabel(array $entry): string {
-		return ($entry['type'] ?? '') === 'income' ? 'Income' : 'Expense';
+		return match ($entry['type'] ?? '') {
+			'transfer' => 'Internal payment',
+			'income' => 'Income',
+			default => 'Expense',
+		};
 	}
 
 	private function formatAmount(array $entry): string {

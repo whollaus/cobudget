@@ -7,7 +7,7 @@ You record income and expenses and, for shared payments, specify who paid and
 how the amount is divided. Your personal overview includes your share; the shared
 area shows the full payment and what members owe each other.
 
-The web app is designed for smartphones and tablets too. You can record payments directly from your mobile device while on the go.
+On phones and tablets, use the calculator beside the amount field to add up a payment as you enter it.
 
 CoBudget does not connect to bank accounts. Its reports are based on the payments
 you record.
@@ -20,8 +20,9 @@ you record.
   In payment and report filters, searching for a child shows its parent directly above the matching entries.
 - **Planning:** recurring payments, budget goals, reports, comparisons and forecasts.
   Nextcloud books due repetitions in the background and CoBudget restores missing jobs at scheduler startup.
-- **Shared areas:** record who paid, choose the split and settle outstanding
-  balances. Your personal overview counts your share; shared areas show the total.
+- **Shared areas** let you set each member’s percentage to two decimal places
+  and settle outstanding balances. Record a repayment as an **Internal payment**
+  to adjust the members’ balances without counting the expense twice.
 - **Receipts and reminders:** store receipts in Nextcloud Files and manage independent
   or payment-linked reminders, including completion and an archive.
 - **Notifications:** Nextcloud, a private CoBudget Talk chat and optional

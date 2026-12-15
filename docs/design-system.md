@@ -405,7 +405,7 @@ is disabled, retain a plain contextual title instead of a redundant selector.
   inputs; the open list retains native option padding. Hover strengthens the semantic background
   tint without adding a border; keyboard focus retains an inset outline. Native
   disabled feedback remains.
-  The amount stays neutral, with currency inside its calculator field and no inner segment.
+  The amount stays neutral, with currency inside its calculator field and no inner segment. On mobile and touch viewports, a calculator toggle replaces the currency prefix while focused with input to expand an inline right-aligned row of square `× ÷ + − =` operator buttons below date/amount without replacing the native decimal keyboard.
   Date/amount share a row when their own container fits them and stack otherwise.
   Native date fields retain required/minimum constraints and local-date parsing.
 - Initially focus/select the amount only after opening and loading. Use

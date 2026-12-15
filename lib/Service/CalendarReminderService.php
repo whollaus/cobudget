@@ -223,6 +223,7 @@ class CalendarReminderService {
 				$state=['base'=>ReminderCalendarMerge::fields($entry),'deleted'=>true];
 				$this->saveLink($uid,$link,['sync_state'=>json_encode($state,JSON_THROW_ON_ERROR),'fingerprint'=>$this->fingerprint($entry)]);
 			} else {
+				$settledSharedDrift = false;
 				if ($remote['personal'] && !$remote['missing'] && !$reactivated) {
 					$fields=$remote['fields'];
 					// Strip only the legacy generated deadline suffix; never duplicate it into personal notes.
@@ -233,6 +234,13 @@ class CalendarReminderService {
 						elseif (str_ends_with($fields['description'],"\n\n".$suffix)) $fields['description']=substr($fields['description'],0,-strlen("\n\n".$suffix));
 					}
 					if (($state['base']['title'] ?? $local['title'])==='' && $fields['title']===$l->t('Reminders')) $fields['title']='';
+					if (!empty($entry['entry_settled'])) {
+						if ($fields['title'] !== $local['title'] || (int)$fields['remind_at'] !== (int)$local['remind_at']) {
+							$settledSharedDrift = true;
+						}
+						$fields['title'] = $local['title'];
+						$fields['remind_at'] = $local['remind_at'];
+					}
 					$merge=ReminderCalendarMerge::merge($state['base'] ?? null,$local,$fields);
 					$token=hash('sha256',json_encode([$local,$fields,$entry['revision'],$remote['etag']],JSON_THROW_ON_ERROR));
 					if ($resolve) {
@@ -254,7 +262,7 @@ class CalendarReminderService {
 				$fingerprint=$this->fingerprint($entry);
 				$link['expected_etag']=$remote['etag'];
 				// Shared calendars remain export-only. Personal imports normalize the event (including 09:00 for all-day dates).
-				$this->backend->put($uid,$link,$ics,$fingerprint!==$link['fingerprint'] || $reactivated || $changed!==null || $resolve || ($remote['personal'] && !empty($remote['normalize'])));
+				$this->backend->put($uid,$link,$ics,$fingerprint!==$link['fingerprint'] || $settledSharedDrift || $reactivated || $changed!==null || $resolve || ($remote['personal'] && !empty($remote['normalize'])));
 				$this->saveLink($uid,$link,['fingerprint'=>$fingerprint,'sync_state'=>json_encode(['base'=>ReminderCalendarMerge::fields($entry)],JSON_THROW_ON_ERROR)]);
 			}
 			$this->db->commit();

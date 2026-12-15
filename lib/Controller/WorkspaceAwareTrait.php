@@ -582,9 +582,12 @@ trait WorkspaceAwareTrait {
 		?int $reminderDate,
 		?string &$reminderText,
 		?int &$amountCents,
-		?int $recurrenceParentId = null
+		?int $recurrenceParentId = null,
+		bool $allowTransfer = false
 	): ?DataResponse {
-		if ($error = $this->validateEntryType($type)) {
+		if ($allowTransfer && $type === 'transfer') {
+			// Internal area transfers are permitted only on entry UI endpoints.
+		} elseif ($error = $this->validateEntryType($type)) {
 			return $error;
 		}
 
@@ -702,17 +705,17 @@ trait WorkspaceAwareTrait {
 			return [];
 		}
 
-		$basePercent = intdiv(100, $count);
-		$remainderPercent = 100 - ($basePercent * $count);
+		$baseBasisPoints = intdiv(10000, $count);
+		$remainderBasisPoints = 10000 - ($baseBasisPoints * $count);
 		$shares = [];
 		foreach ($userIds as $index => $userId) {
-			$shares[$userId] = ($basePercent + ($index < $remainderPercent ? 1 : 0)) * 100;
+			$shares[$userId] = $baseBasisPoints + ($index < $remainderBasisPoints ? 1 : 0);
 		}
 
 		return $shares;
 	}
 
-	protected function normalizeShareBasisPointsToWholePercent(array $userIds, array $shares, int $total): array {
+	protected function normalizeShareBasisPointsToTotal(array $userIds, array $shares, int $total): array {
 		if ($userIds === []) {
 			return [];
 		}
@@ -721,22 +724,22 @@ trait WorkspaceAwareTrait {
 			return $this->equalShareBasisPoints($userIds);
 		}
 
-		$percentRows = [];
-		$allocatedPercent = 0;
+		$basisPointRows = [];
+		$allocatedBasisPoints = 0;
 		foreach ($userIds as $index => $userId) {
-			$rawPercent = (($shares[$userId] ?? 0) / $total) * 100;
-			$wholePercent = (int)floor($rawPercent);
-			$allocatedPercent += $wholePercent;
-			$percentRows[] = [
+			$exact = max(0, (int)($shares[$userId] ?? 0)) * 10000;
+			$basisPoints = intdiv($exact, $total);
+			$allocatedBasisPoints += $basisPoints;
+			$basisPointRows[] = [
 				'userId' => $userId,
-				'percent' => $wholePercent,
-				'remainder' => $rawPercent - $wholePercent,
+				'basisPoints' => $basisPoints,
+				'remainder' => $exact - ($basisPoints * $total),
 				'index' => $index,
 			];
 		}
 
-		$remainingPercent = 100 - $allocatedPercent;
-		usort($percentRows, static function(array $a, array $b): int {
+		$remainingBasisPoints = 10000 - $allocatedBasisPoints;
+		usort($basisPointRows, static function(array $a, array $b): int {
 			$remainderCompare = $b['remainder'] <=> $a['remainder'];
 			if ($remainderCompare !== 0) {
 				return $remainderCompare;
@@ -745,15 +748,15 @@ trait WorkspaceAwareTrait {
 			return $a['index'] <=> $b['index'];
 		});
 
-		for ($i = 0; $i < $remainingPercent && $i < count($percentRows); $i++) {
-			$percentRows[$i]['percent']++;
+		for ($i = 0; $i < $remainingBasisPoints && $i < count($basisPointRows); $i++) {
+			$basisPointRows[$i]['basisPoints']++;
 		}
 
-		usort($percentRows, static fn(array $a, array $b): int => $a['index'] <=> $b['index']);
+		usort($basisPointRows, static fn(array $a, array $b): int => $a['index'] <=> $b['index']);
 
 		$normalized = [];
-		foreach ($percentRows as $row) {
-			$normalized[$row['userId']] = $row['percent'] * 100;
+		foreach ($basisPointRows as $row) {
+			$normalized[$row['userId']] = $row['basisPoints'];
 		}
 
 		return $normalized;
@@ -780,19 +783,11 @@ trait WorkspaceAwareTrait {
 			return $this->equalShareBasisPoints($userIds);
 		}
 
-		$allWholePercent = true;
-		foreach ($shares as $shareBasisPoints) {
-			if ($shareBasisPoints % 100 !== 0) {
-				$allWholePercent = false;
-				break;
-			}
-		}
-
-		if ($total === 10000 && $allWholePercent) {
+		if ($total === 10000) {
 			return $shares;
 		}
 
-		return $this->normalizeShareBasisPointsToWholePercent($userIds, $shares, $total);
+		return $this->normalizeShareBasisPointsToTotal($userIds, $shares, $total);
 	}
 
 	protected function distributeAmountCents(int $amountCents, array $shareBasisPointsByUserId): array {

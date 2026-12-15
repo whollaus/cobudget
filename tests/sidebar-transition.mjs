@@ -197,7 +197,7 @@ const nativeIcon = {render:()=>Vue.h('span')}
 const typeSource=fs.readFileSync(new URL('../src/components/EntryTypeField.vue',import.meta.url),'utf8')
 const typeDescriptor=parse(typeSource).descriptor
 const typeScript=typeDescriptor.script.content.replace(/^import .*$/gm,'').replace('export default','return')
-const typeField=new Function('NcSelect','MinusIcon','PlusIcon',typeScript)(nativeSelect,nativeIcon,nativeIcon)
+const typeField=new Function('NcSelect','MinusIcon','PlusIcon','SwapHorizontalIcon',typeScript)(nativeSelect,nativeIcon,nativeIcon,nativeIcon)
 const typeTemplate=compileTemplate({source:typeDescriptor.template.content,filename:'EntryTypeField.vue',id:'type-field-test',compilerOptions:{mode:'function'}})
 assert.deepEqual(typeTemplate.errors,[])
 typeField.render=new Function('Vue',typeTemplate.code)(Vue)
@@ -214,6 +214,7 @@ const layout={
  data(){return {isOpen:true,entry:{type:'expense'},isInitializingEntry:false,loading:false,confirmDialog:null,mobileFormFieldFocused:false,projectsError:'',lookupsError:'',membersError:''}},
  computed:{
   isWideViewport(){return this.wide},isMobileHeaderViewport(){return !this.wide},isEditing(){return this.mode==='edit'},isDuplicateMode(){return this.mode==='copy'},isFutureContext(){return this.mode==='plan'},
+  isTransfer:component.computed.isTransfer,activeProjectMembers:()=>[],isSelectedAreaShared:component.computed.isSelectedAreaShared,showEntryTypeField:component.computed.showEntryTypeField,
   sidebarTitle:component.computed.sidebarTitle,modalTitle:component.computed.modalTitle,entryTypeOptions:component.computed.entryTypeOptions,entryTypeChoice:component.computed.entryTypeChoice,
   showMobileHeaderSave:component.computed.showMobileHeaderSave,saveActionLabel:()=> 'Save',isSaveDisabled:()=>true,
  },

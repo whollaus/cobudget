@@ -1130,8 +1130,8 @@ final class ApiV1EntriesService {
 		$entryKind = (string)($row['entry_kind'] ?? ($projectId === null ? 'personal' : 'shared'));
 		$isLocked = $this->dbBool($row['is_locked'] ?? false);
 
-		// Locked personal projections are never exposed directly on canonical entry endpoints.
-		if ($isLocked) {
+		// Locked personal projections and internal area transfers are never exposed on API v1 entry endpoints.
+		if ($isLocked || (string)($row['type'] ?? '') === 'transfer') {
 			throw new ApiV1HttpException(Http::STATUS_NOT_FOUND, 'Payment not found.');
 		}
 
@@ -1249,7 +1249,8 @@ final class ApiV1EntriesService {
 			);
 		}
 
-		$qb->andWhere(count($predicates) === 1 ? $predicates[0] : $qb->expr()->orX(...$predicates));
+		$qb->andWhere(count($predicates) === 1 ? $predicates[0] : $qb->expr()->orX(...$predicates))
+			->andWhere($qb->expr()->neq('e.type', $qb->createNamedParameter('transfer')));
 	}
 
 	private function applyEntryListFilters(IQueryBuilder $qb, array $filters, string $type): void {

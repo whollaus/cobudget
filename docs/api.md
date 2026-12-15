@@ -90,6 +90,8 @@ CoBudget’s signed-in interface.
 
 ### Payments and reports
 
+- API v1 supports income and expenses only. Internal payments between area
+  members are excluded from payment endpoints and reports.
 - To list payments, use `project_id=0` for personal payments or an area ID to
   filter by area. The default `scope=canonical` combines personal payments and
   authorized shared source payments. `scope=personal` selects the personal

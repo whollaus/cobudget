@@ -221,7 +221,7 @@ class ProjectController extends Controller {
 				'is_active' => $participant['isActive'],
 				'share_basis_points' => $shareBasisPoints,
 				'shareBasisPoints' => $shareBasisPoints,
-				'sharePercent' => (int)round($shareBasisPoints / 100),
+				'sharePercent' => round($shareBasisPoints / 100, 2),
 			];
 		}
 
@@ -250,19 +250,23 @@ class ProjectController extends Controller {
 			return true;
 		}
 
-		$expectedShares = $this->equalShareBasisPoints($userIds);
+		$expectedValues = array_values($this->equalShareBasisPoints($userIds));
+		sort($expectedValues);
+		$actualValues = [];
 		foreach ($members as $member) {
 			$userId = (string)($member['id'] ?? $member['user_id'] ?? $member['userId'] ?? '');
 			if ($userId === '') {
 				continue;
 			}
-			$shareBasisPoints = (int)($member['shareBasisPoints'] ?? $member['share_basis_points'] ?? 0);
-			if ($shareBasisPoints !== ($expectedShares[$userId] ?? 0)) {
-				return false;
-			}
+			$actualValues[$userId] = (int)($member['shareBasisPoints'] ?? $member['share_basis_points'] ?? 0);
 		}
+		if (count($actualValues) !== count($userIds)) {
+			return false;
+		}
+		$sortedActual = array_values($actualValues);
+		sort($sortedActual);
 
-		return true;
+		return $sortedActual === $expectedValues;
 	}
 
 	private function updateProjectShareBasisPoints(int $projectId, array $shares): void {
@@ -355,9 +359,14 @@ class ProjectController extends Controller {
 			$amountCents = $this->amountCentsFromRow($entry) ?? 0;
 			$personalShareCents = $this->storedOrCalculatedShareCents($entry, $userId, $amountCents, $shares);
 			$isEntryUser = ($entry['user_id'] ?? null) === $userId;
-			$balanceCents += ($entry['type'] ?? '') === 'income'
-				? $personalShareCents - ($isEntryUser ? $amountCents : 0)
-				: ($isEntryUser ? $amountCents : 0) - $personalShareCents;
+			if (($entry['type'] ?? '') === 'transfer') {
+				$isRecipient = $this->entrySplitTargetUserId($entry) === $userId;
+				$balanceCents += ($isEntryUser ? $amountCents : 0) - ($isRecipient ? $amountCents : 0);
+			} else {
+				$balanceCents += ($entry['type'] ?? '') === 'income'
+					? $personalShareCents - ($isEntryUser ? $amountCents : 0)
+					: ($isEntryUser ? $amountCents : 0) - $personalShareCents;
+			}
 		}
 
 		return round($balanceCents / 100, 2);
@@ -946,7 +955,7 @@ class ProjectController extends Controller {
 						'id' => $userId,
 						'displayName' => $userObj ? $userObj->getDisplayName() : $userId,
 						'shareBasisPoints' => $shares[$userId] ?? 0,
-						'sharePercent' => (int)round(($shares[$userId] ?? 0) / 100),
+						'sharePercent' => round(($shares[$userId] ?? 0) / 100, 2),
 					]
 				]);
 		} catch (\Throwable $e) {
@@ -983,46 +992,56 @@ class ProjectController extends Controller {
 				return $this->errorResponse('Cannot remove the project owner', Http::STATUS_BAD_REQUEST);
 			}
 			$memberUserIds = [];
-			$this->db->beginTransaction();
-			try {
-				$this->entryShareService->lockProject($id);
-				if ($ownerError = $this->requireProjectOwner($id)) {
-					$this->db->rollBack();
-					return $ownerError;
-				}
-				$members = $this->projectMembers($id);
-				$memberUserIds = $this->projectMemberIds($members);
-				if (!in_array($userId, $this->projectMemberIds($members), true)) {
-					$this->db->rollBack();
-					return $this->errorResponse('Area member not found.', Http::STATUS_NOT_FOUND);
-				}
+			$lockResult = $this->autoImportRules->withAreaLock($id, true, function () use ($id, $userId, $project, &$memberUserIds): ?DataResponse {
+				$this->db->beginTransaction();
+				try {
+					$this->entryShareService->lockProject($id);
+					if ($ownerError = $this->requireProjectOwner($id)) {
+						$this->db->rollBack();
+						return $ownerError;
+					}
+					$members = $this->projectMembers($id);
+					$memberUserIds = $this->projectMemberIds($members);
+					if (!in_array($userId, $this->projectMemberIds($members), true)) {
+						$this->db->rollBack();
+						return $this->errorResponse('Area member not found.', Http::STATUS_NOT_FOUND);
+					}
 
-				$workspaceId = (int)$project['workspace_id'];
-				if ($this->projectHasOpenSharedPayments($id, $workspaceId)) {
-					$this->db->rollBack();
-					return $this->errorResponse(
-						$this->l10n->t('Settle the area before changing its members.'),
-						Http::STATUS_CONFLICT
-					);
-				}
-				$this->entryProjectionService->detachSettledMember($id, $userId);
-				$this->apiTokenService->removeProjectReferences([$id], $userId);
+					$workspaceId = (int)$project['workspace_id'];
+					if ($this->projectHasOpenSharedPayments($id, $workspaceId)) {
+						$this->db->rollBack();
+						return $this->errorResponse(
+							$this->l10n->t('Settle the area before changing its members.'),
+							Http::STATUS_CONFLICT
+						);
+					}
+					$this->entryProjectionService->detachSettledMember($id, $userId);
+					$this->apiTokenService->removeProjectReferences([$id], $userId);
+					$this->stopMemberRecurrences($id, $userId);
+					$this->removeMemberImportRules($id, $userId);
 
-				$qbDel = $this->db->getQueryBuilder();
-				$qbDel->delete('cobudget_members')
-					->where($qbDel->expr()->eq('project_id', $qbDel->createNamedParameter($id, \PDO::PARAM_INT)))
-					->andWhere($qbDel->expr()->eq('user_id', $qbDel->createNamedParameter($userId)));
-				$qbDel->executeStatement();
-				$this->normalizeProjectSharesToTotal($id);
-				$this->entryShareService->resetRoundingBalancesForProject($id);
-				$this->db->commit();
-			} catch (\Throwable $e) {
-				$this->db->rollBack();
-				throw $e;
+					$qbDel = $this->db->getQueryBuilder();
+					$qbDel->delete('cobudget_members')
+						->where($qbDel->expr()->eq('project_id', $qbDel->createNamedParameter($id, \PDO::PARAM_INT)))
+						->andWhere($qbDel->expr()->eq('user_id', $qbDel->createNamedParameter($userId)));
+					$qbDel->executeStatement();
+					$this->normalizeProjectSharesToTotal($id);
+					$this->entryShareService->resetRoundingBalancesForProject($id);
+					$this->db->commit();
+				} catch (\Throwable $e) {
+					$this->db->rollBack();
+					throw $e;
+				}
+				return null;
+			});
+			if ($lockResult instanceof DataResponse) {
+				return $lockResult;
 			}
-			$this->dataChangeService->publishForUsers($memberUserIds, ['projects'], $id);
+			$this->dataChangeService->publishForUsers($memberUserIds, ['projects', 'entries'], $id);
 
 			return new DataResponse(['status' => 'success']);
+		} catch (\OCP\Lock\LockedException) {
+			return $this->errorResponse('This automatic import is running. Try again shortly.', Http::STATUS_CONFLICT);
 		} catch (\Throwable $e) {
 			return $this->loggedErrorResponse($e);
 		}
@@ -1063,15 +1082,22 @@ class ProjectController extends Controller {
 
 			foreach ($shares as $share) {
 				$userId = trim((string)($share['userId'] ?? $share['id'] ?? $share['user_id'] ?? ''));
-				$shareBasisPoints = (int)($share['shareBasisPoints'] ?? $share['share_basis_points'] ?? -1);
+				$rawShareBasisPoints = $share['shareBasisPoints'] ?? $share['share_basis_points'] ?? null;
 				if ($userId === '' || !isset($memberLookup[$userId])) {
 					return $this->errorResponse('Invalid area member', Http::STATUS_BAD_REQUEST);
 				}
-				if ($shareBasisPoints < 0 || $shareBasisPoints > 10000) {
+				if (is_bool($rawShareBasisPoints) || is_float($rawShareBasisPoints)) {
 					return $this->errorResponse('Invalid share', Http::STATUS_BAD_REQUEST);
 				}
-				if ($shareBasisPoints % 100 !== 0) {
-					return $this->errorResponse('Please use whole percentages.', Http::STATUS_BAD_REQUEST);
+				if (is_int($rawShareBasisPoints)) {
+					$shareBasisPoints = $rawShareBasisPoints;
+				} elseif (is_string($rawShareBasisPoints) && preg_match('/^\d+$/', trim($rawShareBasisPoints)) === 1) {
+					$shareBasisPoints = (int)trim($rawShareBasisPoints);
+				} else {
+					return $this->errorResponse('Invalid share', Http::STATUS_BAD_REQUEST);
+				}
+				if ($shareBasisPoints < 0 || $shareBasisPoints > 10000) {
+					return $this->errorResponse('Invalid share', Http::STATUS_BAD_REQUEST);
 				}
 
 				$normalizedShares[$userId] = $shareBasisPoints;
@@ -1234,6 +1260,8 @@ class ProjectController extends Controller {
 							'share_cents' => $qbBalance->createNamedParameter($balance['fairShareCents'], \PDO::PARAM_INT),
 							'received_cents' => $qbBalance->createNamedParameter($balance['receivedCents'], \PDO::PARAM_INT),
 							'income_share_cents' => $qbBalance->createNamedParameter($balance['incomeShareCents'], \PDO::PARAM_INT),
+							'transfer_sent_cents' => $qbBalance->createNamedParameter($balance['transferSentCents'] ?? 0, \PDO::PARAM_INT),
+							'transfer_received_cents' => $qbBalance->createNamedParameter($balance['transferReceivedCents'] ?? 0, \PDO::PARAM_INT),
 							'balance_cents' => $qbBalance->createNamedParameter($balance['balanceCents'], \PDO::PARAM_INT),
 							'share_basis_points' => $qbBalance->createNamedParameter($balance['shareBasisPoints'], \PDO::PARAM_INT),
 						]);
@@ -1328,6 +1356,8 @@ class ProjectController extends Controller {
 		$fairShare = [];
 		$received = [];
 		$incomeShare = [];
+		$transferSent = [];
+		$transferReceived = [];
 		foreach ($members as $member) {
 			$userId = (string)($member['id'] ?? $member['user_id'] ?? $member['userId'] ?? '');
 			if ($userId === '') {
@@ -1337,12 +1367,24 @@ class ProjectController extends Controller {
 			$fairShare[$userId] = 0;
 			$received[$userId] = 0;
 			$incomeShare[$userId] = 0;
+			$transferSent[$userId] = 0;
+			$transferReceived[$userId] = 0;
 		}
 		$shares = $this->projectShareBasisPoints($members);
 
 		foreach ($entries as $entry) {
 			$amountCents = $this->amountCentsFromRow($entry) ?? 0;
 			$entryUserId = (string)($entry['user_id'] ?? '');
+			if (($entry['type'] ?? '') === 'transfer') {
+				$recipientUserId = $this->entrySplitTargetUserId($entry);
+				if (isset($transferSent[$entryUserId])) {
+					$transferSent[$entryUserId] += $amountCents;
+				}
+				if (isset($transferReceived[$recipientUserId])) {
+					$transferReceived[$recipientUserId] += $amountCents;
+				}
+				continue;
+			}
 			$isIncome = ($entry['type'] ?? '') === 'income';
 			if ($isIncome && isset($received[$entryUserId])) {
 				$received[$entryUserId] += $amountCents;
@@ -1392,17 +1434,21 @@ class ProjectController extends Controller {
 			$memberShareCents = (int)($fairShare[$userId] ?? 0);
 			$memberReceivedCents = (int)($received[$userId] ?? 0);
 			$memberIncomeShareCents = (int)($incomeShare[$userId] ?? 0);
+			$memberTransferSentCents = (int)($transferSent[$userId] ?? 0);
+			$memberTransferReceivedCents = (int)($transferReceived[$userId] ?? 0);
 			$shareBasisPoints = (int)($member['shareBasisPoints'] ?? ($member['share_basis_points'] ?? 0));
 			$balances[] = [
 				'userId' => $userId,
 				'displayName' => (string)($member['displayName'] ?? $userId),
 				'shareBasisPoints' => $shareBasisPoints,
-				'sharePercent' => (int)round($shareBasisPoints / 100),
+				'sharePercent' => round($shareBasisPoints / 100, 2),
 				'paidCents' => $memberPaidCents,
 				'fairShareCents' => $memberShareCents,
 				'receivedCents' => $memberReceivedCents,
 				'incomeShareCents' => $memberIncomeShareCents,
-				'balanceCents' => $memberPaidCents - $memberShareCents + $memberIncomeShareCents - $memberReceivedCents,
+				'transferSentCents' => $memberTransferSentCents,
+				'transferReceivedCents' => $memberTransferReceivedCents,
+				'balanceCents' => $memberPaidCents - $memberShareCents + $memberIncomeShareCents - $memberReceivedCents + $memberTransferSentCents - $memberTransferReceivedCents,
 			];
 		}
 
@@ -1415,22 +1461,30 @@ class ProjectController extends Controller {
 			$fairShareCents = (int)($balance['fairShareCents'] ?? ($balance['shareCents'] ?? 0));
 			$receivedCents = (int)($balance['receivedCents'] ?? 0);
 			$incomeShareCents = (int)($balance['incomeShareCents'] ?? 0);
+			$transferSentCents = (int)($balance['transferSentCents'] ?? 0);
+			$transferReceivedCents = (int)($balance['transferReceivedCents'] ?? 0);
 			$balanceCents = (int)($balance['balanceCents'] ?? 0);
 
 			return [
 				'userId' => (string)$balance['userId'],
 				'displayName' => (string)$balance['displayName'],
 				'shareBasisPoints' => (int)($balance['shareBasisPoints'] ?? 0),
-				'sharePercent' => (int)($balance['sharePercent'] ?? round(((int)($balance['shareBasisPoints'] ?? 0)) / 100)),
+				'sharePercent' => isset($balance['sharePercent'])
+					? round((float)$balance['sharePercent'], 2)
+					: round(((int)($balance['shareBasisPoints'] ?? 0)) / 100, 2),
 				'paidCents' => $paidCents,
 				'fairShareCents' => $fairShareCents,
 				'receivedCents' => $receivedCents,
 				'incomeShareCents' => $incomeShareCents,
+				'transferSentCents' => $transferSentCents,
+				'transferReceivedCents' => $transferReceivedCents,
 				'balanceCents' => $balanceCents,
 				'paid' => round($paidCents / 100, 2),
 				'fairShare' => round($fairShareCents / 100, 2),
 				'received' => round($receivedCents / 100, 2),
 				'incomeShare' => round($incomeShareCents / 100, 2),
+				'transferSent' => round($transferSentCents / 100, 2),
+				'transferReceived' => round($transferReceivedCents / 100, 2),
 				'balance' => round($balanceCents / 100, 2),
 			];
 		}, $balances);
@@ -1499,7 +1553,7 @@ class ProjectController extends Controller {
 	private function openSettlementSummary(int $projectId, int $workspaceId): array {
 		$qb = $this->db->getQueryBuilder();
 		$qb->selectAlias($qb->createFunction('COUNT(*)'), 'entry_count')
-			->selectAlias($qb->createFunction('SUM(amount_cents)'), 'total_cents')
+			->selectAlias($qb->createFunction("SUM(CASE WHEN type IN ('expense', 'income') THEN amount_cents ELSE 0 END)"), 'total_cents')
 			->from('cobudget_entries')
 			->where($qb->expr()->eq('project_id', $qb->createNamedParameter($projectId, \PDO::PARAM_INT)))
 			->andWhere($qb->expr()->eq('workspace_id', $qb->createNamedParameter($workspaceId, \PDO::PARAM_INT)))
@@ -1635,11 +1689,13 @@ class ProjectController extends Controller {
 				'userId' => (string)$row['user_id'],
 				'displayName' => (string)$row['display_name'],
 				'shareBasisPoints' => $shareBasisPoints,
-				'sharePercent' => (int)round($shareBasisPoints / 100),
+				'sharePercent' => round($shareBasisPoints / 100, 2),
 				'paidCents' => (int)$row['paid_cents'],
 				'fairShareCents' => (int)$row['share_cents'],
 				'receivedCents' => (int)($row['received_cents'] ?? 0),
 				'incomeShareCents' => (int)($row['income_share_cents'] ?? 0),
+				'transferSentCents' => (int)($row['transfer_sent_cents'] ?? 0),
+				'transferReceivedCents' => (int)($row['transfer_received_cents'] ?? 0),
 				'balanceCents' => (int)$row['balance_cents'],
 			];
 		}
@@ -1757,6 +1813,9 @@ class ProjectController extends Controller {
 		if (!empty($entry['user_id'])) {
 			$userId = (string)$entry['user_id'];
 			$entry['user_display_name'] = $this->displayNameForUser($userId);
+		}
+		if (!empty($entry['split_user_id'])) {
+			$entry['split_user_display_name'] = $this->displayNameForUser((string)$entry['split_user_id']);
 		}
 
 		return $entry;
@@ -1896,5 +1955,32 @@ class ProjectController extends Controller {
 
 	private function projectDashboardBool($value): bool {
 		return $value === true || $value === 1 || $value === '1' || $value === 'true';
+	}
+
+	private function stopMemberRecurrences(int $projectId, string $userId): void {
+		$qb = $this->db->getQueryBuilder();
+		$qb->update('cobudget_entries')
+			->set('recurrence_interval', $qb->createNamedParameter(null, \PDO::PARAM_NULL))
+			->set('recurrence_multiplier', $qb->createNamedParameter(null, \PDO::PARAM_NULL))
+			->set('recurrence_next_date', $qb->createNamedParameter(null, \PDO::PARAM_NULL))
+			->set('recurrence_end_date', $qb->createNamedParameter(null, \PDO::PARAM_NULL))
+			->where($qb->expr()->eq('project_id', $qb->createNamedParameter($projectId, \PDO::PARAM_INT)))
+			->andWhere($qb->expr()->eq('entry_kind', $qb->createNamedParameter('shared')))
+			->andWhere($qb->expr()->isNotNull('recurrence_interval'))
+			->andWhere($qb->expr()->orX(
+				$qb->expr()->eq('user_id', $qb->createNamedParameter($userId)),
+				$qb->expr()->eq('split_user_id', $qb->createNamedParameter($userId))
+			));
+		$qb->executeStatement();
+	}
+
+	private function removeMemberImportRules(int $projectId, string $userId): void {
+		foreach (['cobudget_import_files', 'cobudget_import_rules'] as $table) {
+			$qb = $this->db->getQueryBuilder();
+			$qb->delete($table)
+				->where($qb->expr()->eq('project_id', $qb->createNamedParameter($projectId, \PDO::PARAM_INT)))
+				->andWhere($qb->expr()->eq('user_id', $qb->createNamedParameter($userId)));
+			$qb->executeStatement();
+		}
 	}
 }

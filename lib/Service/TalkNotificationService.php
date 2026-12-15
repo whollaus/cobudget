@@ -83,9 +83,12 @@ class TalkNotificationService {
 			$values = array_map([self::class, 'plainText'], [
 				$params['actorName'], $params['amount'], $params['currency'], $params['projectName'],
 			]);
-			$message = $params['type'] === 'income'
-				? $l->t('%s created an income of %s %s in area %s.', $values)
-				: $l->t('%s created an expense of %s %s in area %s.', $values);
+			$template = match ($params['type'] ?? '') {
+				'transfer' => '%s recorded an internal payment of %s %s in area %s.',
+				'income' => '%s created an income of %s %s in area %s.',
+				default => '%s created an expense of %s %s in area %s.',
+			};
+			$message = $l->t($template, $values);
 			// Deliberately omit free-form descriptions and receipt contents from Talk.
 			return $message . "\n" . $link;
 		});
@@ -98,7 +101,11 @@ class TalkNotificationService {
 			$title = $title !== '' ? self::plainText($title, 255) : $l->t('Payment reminder');
 			$message = $l->t('CoBudget reminder: %s', [$title]);
 			$message .= "\n" . $l->t('%s of %s %s', [
-				$l->t($params['type'] === 'Income' ? 'Income' : 'Expense'),
+				$l->t(match ($params['type'] ?? '') {
+					'Income' => 'Income',
+					'Internal payment' => 'Internal payment',
+					default => 'Expense',
+				}),
 				self::plainText($params['amount']), self::plainText($params['currency']),
 			]);
 			$message .= "\n" . $l->t('Reminder due since %s', [self::plainText($params['reminderDate'])]);

@@ -483,6 +483,9 @@ class UserResetService {
 	}
 
 	private function recipientUserIdsForEntry(array $entry, array $shares, string $resetUserId): array {
+		if ((string)($entry['type'] ?? '') === 'transfer') {
+			return [];
+		}
 		if ((string)($entry['split_mode'] ?? '') === 'single_user') {
 			$splitTargetUserId = trim((string)($entry['split_user_id'] ?? ''));
 			if ($splitTargetUserId === '') {
@@ -512,6 +515,9 @@ class UserResetService {
 	}
 
 	private function personalShareCentsForEntry(array $entry, string $recipientUserId, array $shares): int {
+		if ((string)($entry['type'] ?? '') === 'transfer') {
+			return 0;
+		}
 		$amountCents = $this->entryAmountCents($entry);
 		if ($amountCents <= 0) {
 			return 0;

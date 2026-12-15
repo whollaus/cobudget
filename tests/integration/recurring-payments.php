@@ -52,7 +52,7 @@ $insert = static function(string $table, array $data) use ($db): int {
 // No notifications or live push events may escape a rollback-only fixture.
 $notifications = new class extends \OCA\CoBudget\Service\ProjectNotificationService {
  public function __construct() {}
- public function notifyEntryCreated(int $projectId, int $workspaceId, int $entryId, string $actorUserId, string $entryUserId, string $type, int $amountCents, string $currency, string $description = ''): void {}
+ public function notifyEntryCreated(int $projectId, int $workspaceId, int $entryId, string $actorUserId, string $entryUserId, string $type, int $amountCents, string $currency, string $description = '', string $transferRecipientUserId = ''): void {}
  public function prepareSettlementNotifications(int $projectId, int $workspaceId, string $actorUserId): array { return []; }
  public function sendPreparedNotifications(array $payloads): void {}
 };

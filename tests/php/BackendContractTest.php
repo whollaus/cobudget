@@ -2194,7 +2194,8 @@ return [
 
 				$updateShares = $t->methodBody('lib/Controller/ProjectController.php', 'updateShares');
 				$t->assertContains('requireProjectOwner($id)', $updateShares, 'Project share updates should require the area creator');
-				$t->assertContains('$shareBasisPoints % 100 !== 0', $updateShares, 'Project share updates should accept whole percentages only');
+				$t->assertNotContains('$shareBasisPoints % 100 !== 0', $updateShares, 'Project share updates should allow two-decimal-place basis points');
+				$t->assertContains('$shareBasisPoints < 0 || $shareBasisPoints > 10000', $updateShares, 'Project share updates should validate the 0..10000 basis point range');
 				$t->assertContains('array_sum($normalizedShares) !== 10000', $updateShares, 'Project share updates should require exactly 100 percent');
 				$t->assertContains("update('cobudget_members')", $updateShares, 'Project share updates should write members');
 				$t->assertContains("set('share_basis_points'", $updateShares, 'Project share updates should write share_basis_points');

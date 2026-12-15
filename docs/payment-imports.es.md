@@ -63,6 +63,9 @@ Tras una interrupción, vuelve a abrir la vista previa con los mismos datos y el
 
 ## Importación automática desde una carpeta
 
+Cada cuenta puede crear hasta 50 reglas de importación desde carpetas entre todos sus espacios de trabajo.
+Las reglas en pausa y las de áreas archivadas cuentan para este límite.
+
 1. Abre **Configuración → Importación y API → Importaciones automáticas**. En la fila del destino, elige una carpeta de Archivos de Nextcloud. Al abrir la configuración, CoBudget prepara la carpeta `CoBudget/Import` como punto de partida. Usa una carpeta distinta para cada destino. Al pausar la importación, la carpeta sigue reservada.
 2. Elige el intervalo (cada 5 o 15 minutos, cada hora o cada día) y cuándo recibir notificaciones (nunca, solo en caso de error o después de cada importación). Luego activa **Activo**. Una vez activa una importación, puedes elegir Nextcloud, correo electrónico o tu chat personal de Talk en **Configuración → Recordatorios y notificaciones**, según los servicios disponibles en el servidor.
 3. Coloca los archivos `.json` completos directamente en la carpeta elegida. Las tareas en segundo plano de Nextcloud revisan la carpeta con el intervalo configurado. Para revisarla de inmediato, pulsa el botón de inicio junto a **Activo**. Los lotes grandes pueden requerir varias ejecuciones.

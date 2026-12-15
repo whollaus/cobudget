@@ -17,7 +17,8 @@
 				<div class="mobile-entry-heading">
 					<div class="mobile-entry-heading-text">
 						<div class="mobile-primary-title" :title="mobilePrimaryTitle">{{ mobilePrimaryTitle }}</div>
-						<div v-if="entry.paymentPartner" class="mobile-payment-partner" :title="entry.paymentPartner">{{ entry.paymentPartner }}</div>
+						<div v-if="entry.type === 'transfer' && transferParticipantsLabel" class="mobile-payment-partner" :title="transferParticipantsLabel">{{ transferParticipantsLabel }}</div>
+						<div v-else-if="entry.paymentPartner" class="mobile-payment-partner" :title="entry.paymentPartner">{{ entry.paymentPartner }}</div>
 						<span v-if="showMobileDate" class="mobile-secondary-item mobile-date">{{ dateText }}</span>
 					</div>
 					<PaymentLabelList v-if="hasEntryBadges" class="mobile-badges" :labels="allPaymentLabels" summary />
@@ -51,6 +52,7 @@
 import NcAvatar from '@nextcloud/vue/components/NcAvatar'
 import TrendingUpIcon from 'vue-material-design-icons/TrendingUp.vue'
 import TrendingDownIcon from 'vue-material-design-icons/TrendingDown.vue'
+import SwapHorizontalIcon from 'vue-material-design-icons/SwapHorizontal.vue'
 import CategoryIcon from './CategoryIcon.vue'
 import PaymentLabelList from './PaymentLabelList.vue'
 import TableTooltip from './TableTooltip.vue'
@@ -60,6 +62,7 @@ export default {
 	components: {
 		TrendingUpIcon,
 		TrendingDownIcon,
+		SwapHorizontalIcon,
 		CategoryIcon,
 		PaymentLabelList,
 		TableTooltip,
@@ -110,13 +113,19 @@ export default {
 		paidByName: {
 			type: String,
 			default: ''
+		},
+		transferParticipantsLabel: {
+			type: String,
+			default: ''
 		}
 	},
 	computed: {
 		mobileIconComponent() {
+			if (this.entry.type === 'transfer') return SwapHorizontalIcon
 			return this.entry.category_name ? CategoryIcon : this.entry.type === 'income' ? TrendingUpIcon : TrendingDownIcon
 		},
 		mobileIconProps() {
+			if (this.entry.type === 'transfer') return { size: 24 }
 			return this.entry.category_name ? { size: 24, icon: this.entry.category_icon || 'Shape' } : { size: 24 }
 		},
 		statusLabels() {
@@ -140,6 +149,7 @@ export default {
 			return Boolean(this.entry.description) || this.hasEntryBadges
 		},
 		mobilePrimaryTitle() {
+			if (this.entry.type === 'transfer') return this.$texts.common.internalPayment()
 			return this.entry.category_name
 				|| (this.entry.type === 'income' ? this.$texts.common.income() : this.$texts.common.expense())
 		},

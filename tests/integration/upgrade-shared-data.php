@@ -14,7 +14,7 @@ function seedUpgradeSharedData(Closure $insert, string $uid, int $workspace): ar
 	$session->setUser($users->get($uid));
 	$notifications = new class extends \OCA\CoBudget\Service\ProjectNotificationService {
 		public function __construct() {}
-		public function notifyEntryCreated(int $projectId, int $workspaceId, int $entryId, string $actorUserId, string $entryUserId, string $type, int $amountCents, string $currency, string $description = ''): void {}
+		public function notifyEntryCreated(int $projectId, int $workspaceId, int $entryId, string $actorUserId, string $entryUserId, string $type, int $amountCents, string $currency, string $description = '', string $transferRecipientUserId = ''): void {}
 		public function prepareSettlementNotifications(int $projectId, int $workspaceId, string $actorUserId): array { return []; }
 		public function sendPreparedNotifications(array $payloads): void {}
 	};

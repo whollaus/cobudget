@@ -63,6 +63,9 @@ Nach einem Abbruch kannst du dieselben Daten für dasselbe Ziel erneut prüfen. 
 
 ## Automatischer Ordnerimport
 
+Pro Konto kannst du über alle Workspaces hinweg bis zu 50 Regeln für Ordnerimporte anlegen.
+Pausierte Regeln und Regeln in archivierten Bereichen zählen mit.
+
 1. Öffne **Einstellungen → Import & API → Automatische Importe**. Wähle in der Zeile des gewünschten Ziels einen Ordner aus Nextcloud Files. Beim Öffnen der Einstellungen wird `CoBudget/Import` als Ausgangsordner angelegt. Verwende für jedes Ziel einen eigenen Ordner. Er bleibt auch bei pausiertem Import reserviert.
 2. Wähle das Intervall (alle 5 oder 15 Minuten, stündlich oder täglich) und die Benachrichtigung (aus, nur bei Fehlern oder nach jedem Import). Schalte **Aktiv** ein. Sobald ein Import aktiv ist, kannst du unter **Einstellungen → Erinnerungen & Benachrichtigungen** je nach Server Nextcloud, E-Mail oder deinen persönlichen Talk-Chat auswählen.
 3. Lege vollständige `.json`-Dateien direkt in den gewählten Ordner. Die Nextcloud-Hintergrundaufgaben prüfen ihn im gewählten Intervall. Mit dem Startsymbol neben **Aktiv** prüfst du ihn sofort. Große Importe können mehrere Durchläufe benötigen.

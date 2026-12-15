@@ -197,6 +197,7 @@ class EntryController extends Controller {
 	private bool $reportWithoutArea = false;
 	/** @var list<int>|null Shared areas authorized in the active personal workspace. */
 	private ?array $reportAreaTotals = null;
+	private bool $excludeTransfersInQueries = false;
 	private ?\DateTimeZone $calendarTimezone = null;
 	/** @var array{categoryIds: list<int>, partnerIds: list<int>, labelKeys: list<string>, labelsRequested: bool, hashtagIds: list<int>, amountMin: ?int, amountMax: ?int} */
 	private array $paymentNarrowing = [
@@ -277,6 +278,7 @@ class EntryController extends Controller {
 		$this->includeAssignedPaymentAreas = in_array('assigned', explode(',', $projects), true);
 		$this->excludedPaymentProjectIds = $this->parseExcludedPaymentProjectIds($projects);
 		$this->reportLabeledOnly = $reportGrouping === 'labelsAndTags';
+		$this->excludeTransfersInQueries = ($reportFilters !== '' || $reportGrouping !== '');
 		$isFuture = ($isFuturePayments === true || $isFuturePayments === 'true');
 		try {
 			if ($error = $this->authErrorResponse()) {
@@ -302,6 +304,8 @@ class EntryController extends Controller {
 			return $this->errorResponse($error->getMessage(), Http::STATUS_BAD_REQUEST);
 		} catch (\Throwable $e) {
 			return $this->loggedErrorResponse($e);
+		} finally {
+			$this->excludeTransfersInQueries = false;
 		}
 	}
 
@@ -311,6 +315,7 @@ class EntryController extends Controller {
 		$this->reportProjectIds = $this->parseAnnualIdList($projects, true);
 		$this->reportLabeledOnly = false;
 		$this->reportWithoutArea = $withoutArea;
+		$this->excludeTransfersInQueries = true;
 		try {
 			if ($error = $this->authErrorResponse()) {
 				return $error;
@@ -484,6 +489,8 @@ class EntryController extends Controller {
 			return $this->errorResponse($error->getMessage(), Http::STATUS_BAD_REQUEST);
 		} catch (\Throwable $e) {
 			return $this->loggedErrorResponse($e);
+		} finally {
+			$this->excludeTransfersInQueries = false;
 		}
 	}
 
@@ -493,6 +500,7 @@ class EntryController extends Controller {
 		$this->reportProjectIds = $this->parseAnnualIdList($projects, true);
 		$this->reportLabeledOnly = false;
 		$this->reportWithoutArea = $withoutArea;
+		$this->excludeTransfersInQueries = true;
 		try {
 			if ($error = $this->authErrorResponse()) return $error;
 			if (!in_array($grouping, ['categories', 'paymentPartners', 'labelsAndTags'], true)
@@ -541,6 +549,8 @@ class EntryController extends Controller {
 			return $this->errorResponse($error->getMessage(), Http::STATUS_BAD_REQUEST);
 		} catch (\Throwable $error) {
 			return $this->loggedErrorResponse($error);
+		} finally {
+			$this->excludeTransfersInQueries = false;
 		}
 	}
 
@@ -550,6 +560,7 @@ class EntryController extends Controller {
 		$this->reportProjectIds = $this->parseAnnualIdList($projects, true);
 		$this->reportLabeledOnly = false;
 		$this->reportWithoutArea = $withoutArea;
+		$this->excludeTransfersInQueries = true;
 		try {
 			if ($error = $this->authErrorResponse()) return $error;
 			if (!in_array($period, ['year', 'quarter', 'week', 'day'], true) || !in_array($grouping, ['categories', 'paymentPartners', 'labelsAndTags'], true)
@@ -603,6 +614,8 @@ class EntryController extends Controller {
 			return $this->errorResponse($error->getMessage(), Http::STATUS_BAD_REQUEST);
 		} catch (\Throwable $error) {
 			return $this->loggedErrorResponse($error);
+		} finally {
+			$this->excludeTransfersInQueries = false;
 		}
 	}
 
@@ -612,6 +625,7 @@ class EntryController extends Controller {
 		$this->reportProjectIds = $this->parseAnnualIdList($projects, true);
 		$this->reportWithoutArea = false;
 		$this->reportLabeledOnly = $grouping === 'labelsAndTags';
+		$this->excludeTransfersInQueries = true;
 		try {
 			if ($error = $this->authErrorResponse()) return $error;
 			if (!in_array($amountView, ['personal', 'area'], true) || !in_array($period, ['year', 'quarter', 'week', 'day'], true) || !in_array($grouping, ['categories', 'paymentPartners', 'labelsAndTags'], true)) return $this->errorResponse('Invalid area overview selection', Http::STATUS_BAD_REQUEST);
@@ -691,6 +705,7 @@ class EntryController extends Controller {
 			$this->reportAreaTotals = null;
 			$this->entryScope = 'personal';
 			$this->reportLabeledOnly = false;
+			$this->excludeTransfersInQueries = false;
 		}
 	}
 
@@ -1668,6 +1683,7 @@ class EntryController extends Controller {
 		$this->paymentProjectIds = $this->parseAnnualIdList($projects, true);
 		$this->includeAssignedPaymentAreas = in_array('assigned', explode(',', $projects), true);
 		$this->excludedPaymentProjectIds = $this->parseExcludedPaymentProjectIds($projects);
+		$this->excludeTransfersInQueries = ($reportFilters !== '');
 		$isFuture = ($isFuturePayments === true || $isFuturePayments === 'true');
 		$isSummaryOnly = ($summaryOnly === true || $summaryOnly === 'true' || $summaryOnly === 1 || $summaryOnly === '1');
 		try {
@@ -1724,6 +1740,8 @@ class EntryController extends Controller {
 			return $this->errorResponse($error->getMessage(), Http::STATUS_BAD_REQUEST);
 		} catch (\Throwable $e) {
 			return $this->loggedErrorResponse($e);
+		} finally {
+			$this->excludeTransfersInQueries = false;
 		}
 	}
 
@@ -1764,6 +1782,8 @@ class EntryController extends Controller {
 		$aggregate = $this->fetchEntryAggregateData($workspaceId, $search, $paymentPartnerId, $categoryId, $dateFrom, $dateTo, $type, $sortBy, $sortDir, $projectId, $isSettled, $isRecurring, $isSubscription, $isFixedCost, $isChildRelated, $isImportant, $needsReview, $isTaxRelevant, $hasReminder, $hasAttachment, $hashtagId, $isFuture, $projectShareBasisPoints, $isInsurance);
 		$entries = $this->fetchEntryRows($workspaceId, $limit, $offset, $search, $paymentPartnerId, $categoryId, $dateFrom, $dateTo, $type, $sortBy, $sortDir, $projectId, $isSettled, $isRecurring, $isSubscription, $isFixedCost, $isChildRelated, $isImportant, $needsReview, $isTaxRelevant, $hasReminder, $hasAttachment, $hashtagId, $isFuture, $projectShareBasisPoints, $isInsurance);
 
+		$hasTransfers = $this->sharedAreaHasTransfers($workspaceId, $projectId, $isSettled, $isFuture);
+
 		// Availability spans every matching payment, not just the current page.
 		// Ignore these two filters themselves so they cannot hide one another.
 		$availabilityQuery = $this->buildVisibleEntriesQuery($workspaceId, $isFuture);
@@ -1779,6 +1799,7 @@ class EntryController extends Controller {
 			'filterAvailability' => [
 				'hasReminders' => (int)($availability['has_reminders'] ?? 0) > 0,
 				'hasAttachments' => (int)($availability['has_attachments'] ?? 0) > 0,
+				'hasTransfers' => $hasTransfers,
 			],
 			'entries' => $entries,
 			'total' => $aggregate['count'],
@@ -1795,6 +1816,19 @@ class EntryController extends Controller {
 		}
 
 		return $payload;
+	}
+
+	private function sharedAreaHasTransfers(int $workspaceId, ?int $projectId, ?bool $isSettled, bool $isFuture): bool {
+		if ($this->entryScope !== 'shared' || $this->excludeTransfersInQueries) {
+			return false;
+		}
+		$qb = $this->buildVisibleEntriesQuery($workspaceId, $isFuture);
+		$this->applyFilters($qb, '', null, null, null, null, 'transfer', $projectId, $isSettled, null, null, null, null, null, null, null, null, null, null, $isFuture, null);
+		$qb->select('e.id')->setMaxResults(1);
+		$result = $qb->executeQuery();
+		$hasTransfers = $result->fetchOne() !== false;
+		$result->closeCursor();
+		return $hasTransfers;
 	}
 
 	/** @return array{0: int, 1: int} */
@@ -2291,12 +2325,14 @@ class EntryController extends Controller {
 			'Receipt names',
 			'Receipt paths',
 		];
-		fputcsv($handle, array_map(fn(string $header): string => $this->l10n->t($header), $headers), ';', '"', '\\');
+		fputcsv($handle, array_map(fn(string $header): string => $this->l10n->t($header), $headers), ';', '"', '');
 
 		foreach ($entries as $entry) {
 			$type = (string)($entry['type'] ?? '');
 			$signedAmountCents = $this->signedExportCents($this->amountCentsFromRow($entry) ?? 0, $type);
-			$personalAmountCents = $this->signedExportCents($this->entryPersonalAmountCents($entry, $projectShareBasisPoints), $type);
+			$personalAmountCents = $type === 'transfer'
+				? 0
+				: $this->signedExportCents($this->entryPersonalAmountCents($entry, $projectShareBasisPoints), $type);
 			fputcsv($handle, [
 				(string)(int)($entry['id'] ?? 0),
 				$this->exportDate($entry['date'] ?? null),
@@ -2316,7 +2352,9 @@ class EntryController extends Controller {
 				$this->exportText($entry['project_name'] ?? ''),
 				$this->exportText($entry['user_id'] ?? ''),
 				$this->exportText($entry['user_display_name'] ?? $entry['user_id'] ?? ''),
-				$this->exportText($this->exportSplitMode((string)($entry['split_mode'] ?? ''))),
+				$this->exportText($type === 'transfer'
+					? $this->l10n->t('Internal payment to %s', [$entry['split_user_display_name'] ?? $entry['split_user_id'] ?? ''])
+					: $this->exportSplitMode((string)($entry['split_mode'] ?? ''))),
 				$this->exportText(implode(', ', $this->exportTagLabels($entry))),
 				$this->exportText(implode(', ', $this->exportHashtagLabels($entry))),
 				$this->exportBool($entry['is_important'] ?? false),
@@ -2339,7 +2377,7 @@ class EntryController extends Controller {
 				(string)(int)($entry['attachments_count'] ?? 0),
 				$this->exportText(implode(', ', $entry['attachment_names'] ?? [])),
 				$this->exportText(implode(', ', $entry['attachment_paths'] ?? [])),
-			], ';', '"', '\\');
+			], ';', '"', '');
 		}
 
 		rewind($handle);
@@ -2393,7 +2431,11 @@ class EntryController extends Controller {
 	}
 
 	private function exportTypeLabel(string $type): string {
-		return $type === 'income' ? $this->l10n->t('Income') : $this->l10n->t('Expense');
+		return match ($type) {
+			'income' => $this->l10n->t('Income'),
+			'transfer' => $this->l10n->t('Internal payment'),
+			default => $this->l10n->t('Expense'),
+		};
 	}
 
 	private function exportSplitMode(string $splitMode): string {
@@ -2612,6 +2654,9 @@ class EntryController extends Controller {
 
 		if ($this->reportWithoutArea) $qb->andWhere($qb->expr()->isNull('e.project_id'));
 		$this->applyAnnualIdChoice($qb, $this->reportProjectIds, 'e.project_id', 'e.project_id');
+		if ($this->excludeTransfersInQueries || $this->reportAreaTotals !== null || $this->entryScope !== 'shared') {
+			$qb->andWhere($qb->expr()->neq('e.type', $qb->createNamedParameter('transfer')));
+		}
 		return $qb;
 	}
 
@@ -2774,9 +2819,14 @@ class EntryController extends Controller {
 					? max(0, (int)$entry['snapshot_share_cents'])
 					: $this->entryShareCentsForUser($entry, (string)$this->userId, $amountCents, $shares);
 				$isEntryUser = ($entry['user_id'] ?? null) === $this->userId;
-				$personalBalanceCents += ($entry['type'] ?? '') === 'income'
-					? $personalShareCents - ($isEntryUser ? $amountCents : 0)
-					: ($isEntryUser ? $amountCents : 0) - $personalShareCents;
+				if (($entry['type'] ?? '') === 'transfer') {
+					$isRecipient = $this->entrySplitTargetUserId($entry) === (string)$this->userId;
+					$personalBalanceCents += ($isEntryUser ? $amountCents : 0) - ($isRecipient ? $amountCents : 0);
+				} else {
+					$personalBalanceCents += ($entry['type'] ?? '') === 'income'
+						? $personalShareCents - ($isEntryUser ? $amountCents : 0)
+						: ($isEntryUser ? $amountCents : 0) - $personalShareCents;
+				}
 			}
 
 			$project['personal_balance'] = round($personalBalanceCents / 100, 2);
@@ -2905,6 +2955,9 @@ class EntryController extends Controller {
 	}
 
 	private function entryPersonalAmountCents(array $entry, array $projectShareBasisPoints): int {
+		if (($entry['type'] ?? '') === 'transfer') {
+			return 0;
+		}
 		$amountCents = $this->amountCentsFromRow($entry) ?? 0;
 		if ((string)($entry['entry_kind'] ?? 'personal') === 'personal') {
 			return $amountCents;
@@ -2976,6 +3029,12 @@ class EntryController extends Controller {
 			$entry['paid_by_display_name'] = $sourceParticipant['displayName'];
 			$entry['paid_by_is_former'] = $sourceParticipant['isFormer'];
 		}
+		if (!empty($entry['split_user_id'])) {
+			$splitParticipant = $this->participantService->participant((string)$entry['split_user_id']);
+			$entry['split_user_display_name'] = $splitParticipant['displayName'];
+			$entry['split_user_is_former'] = $splitParticipant['isFormer'];
+			$entry['split_user_is_active'] = $splitParticipant['isActive'];
+		}
 
 		return $entry;
 	}
@@ -2988,8 +3047,12 @@ class EntryController extends Controller {
 	}
 
 	private function applyEntrySearch($qb, string $search): void {
+		$search = mb_substr(trim($search), 0, 255);
 		if ($search !== '') {
-			$searchParam = $qb->createNamedParameter('%' . $search . '%');
+			$escaped = isset($this->db)
+				? $this->db->escapeLikeParameter($search)
+				: addcslashes($search, '\\_%');
+			$searchParam = $qb->createNamedParameter('%' . $escaped . '%');
 			$qb->andWhere($qb->expr()->orX(
 				$qb->expr()->iLike('e.description', $searchParam),
 				$qb->expr()->iLike('p.name', $searchParam),
@@ -3070,7 +3133,7 @@ class EntryController extends Controller {
 			$qb->andWhere($qb->expr()->lte($effectiveDateColumn, $qb->createNamedParameter($dateTo, \PDO::PARAM_INT)));
 		}
 
-		if ($type === 'income' || $type === 'expense') {
+		if ($type === 'income' || $type === 'expense' || $type === 'transfer') {
 			$qb->andWhere($qb->expr()->eq('e.type', $qb->createNamedParameter($type)));
 		}
 
@@ -3183,12 +3246,26 @@ class EntryController extends Controller {
 				$date = time();
 			}
 
+			if ($type === 'transfer') {
+				$categoryId = null;
+				$paymentPartnerId = null;
+				$splitMode = 'single_user';
+			}
+
 			$amountCents = null;
-			if ($validationError = $this->validateEntryPayload($type, $amount, $date, $description, $currency, $projectId, $categoryId, $paymentPartnerId, $recurrenceInterval, $recurrenceMultiplier, $recurrenceNextDate, $recurrenceEndDate, $reminderDate, $reminderText, $amountCents, $recurrenceParentId)) {
+			if ($validationError = $this->validateEntryPayload($type, $amount, $date, $description, $currency, $projectId, $categoryId, $paymentPartnerId, $recurrenceInterval, $recurrenceMultiplier, $recurrenceNextDate, $recurrenceEndDate, $reminderDate, $reminderText, $amountCents, $recurrenceParentId, allowTransfer: true)) {
 				return $validationError;
 			}
 			if ($validationError = $this->validateSplitMode($splitMode)) {
 				return $validationError;
+			}
+			if ($type === 'transfer') {
+				if ($projectId === null || !$this->projectUsesSharedEntries($projectId) || $this->activeProjectMemberCount($projectId) < 2) {
+					return $this->errorResponse('Internal payments are only available in shared areas.', Http::STATUS_BAD_REQUEST);
+				}
+				if ($this->normalizeSplitUserId($splitUserId) === null) {
+					return $this->errorResponse('Sender and recipient must be different members.', Http::STATUS_BAD_REQUEST);
+				}
 			}
 			$entryUserId = $userId;
 			if ($validationError = $this->validateEntryUserId($projectId, $entryUserId)) {
@@ -3200,14 +3277,33 @@ class EntryController extends Controller {
 			if ($validationError = $this->validateActiveSplitTarget($projectId, $splitMode, $splitUserId)) {
 				return $validationError;
 			}
+			if ($type === 'transfer' && $splitUserId === $entryUserId) {
+				return $this->errorResponse('Sender and recipient must be different members.', Http::STATUS_BAD_REQUEST);
+			}
 			if ($type !== 'expense') {
 				$isSubscription = false;
 				$isFixedCost = false;
+			}
+			if ($type === 'transfer') {
+				$isChildRelated = false;
+				$isImportant = false;
+				$needsReview = false;
+				$isTaxRelevant = false;
+				$isInsurance = false;
 			}
 
 			$workspaceId = $this->workspaceIdForEntryScope($projectId);
 			if ($workspaceId === null) {
 				return $this->errorResponse('Area not found or not in the active workspace', Http::STATUS_FORBIDDEN);
+			}
+			if ($projectId !== null) {
+				$project = $this->projectVisibleForCurrentUser($projectId);
+				if ($project === null) {
+					return $this->errorResponse('Area not found or not in the active workspace', Http::STATUS_FORBIDDEN);
+				}
+				if ($this->dbBool($project['is_archived'] ?? false)) {
+					return $this->errorResponse('Archived areas cannot accept new payments.', Http::STATUS_CONFLICT);
+				}
 			}
 			$entryKind = $this->projectUsesSharedEntries($projectId) ? 'shared' : 'personal';
 			if ($entryKind === 'shared' && $this->projectHasFormerMember($projectId)) {
@@ -3268,7 +3364,9 @@ class EntryController extends Controller {
 				$qb->executeStatement();
 
 				$id = (int)$this->db->lastInsertId('*PREFIX*cobudget_entries');
-				$this->hashtagService->syncEntryHashtags($id, $workspaceId, $description ?? '');
+				if ($type !== 'transfer') {
+					$this->hashtagService->syncEntryHashtags($id, $workspaceId, $description ?? '');
+				}
 				if ($recurrenceInterval !== null) {
 					$this->setEntryRecurrenceSeriesId($id, $id, $workspaceId);
 				}
@@ -3295,7 +3393,8 @@ class EntryController extends Controller {
 						$type,
 						$amountCents ?? 0,
 						$currency,
-						$description ?? ''
+						$description ?? '',
+						$type === 'transfer' ? (string)$splitUserId : ''
 					);
 				} catch (\Throwable $notificationError) {
 					$this->logInternalException($notificationError, 'Failed to notify shared-area members after payment commit');
@@ -4126,12 +4225,29 @@ class EntryController extends Controller {
 				$splitUserId = (string)$entry['user_id'];
 			}
 
+			if ((($entry['type'] ?? 'expense') === 'transfer') !== ($type === 'transfer')) {
+				return $this->errorResponse('Internal payments cannot change payment type.', Http::STATUS_BAD_REQUEST);
+			}
+			if ($type === 'transfer') {
+				$categoryId = null;
+				$paymentPartnerId = null;
+				$splitMode = 'single_user';
+			}
+
 			$amountCents = null;
-			if ($validationError = $this->validateEntryPayload($type, $amount, $date, $description, $currency, $projectId, $categoryId, $paymentPartnerId, $recurrenceInterval, $recurrenceMultiplier, $recurrenceNextDate, $recurrenceEndDate, $reminderDate, $reminderText, $amountCents)) {
+			if ($validationError = $this->validateEntryPayload($type, $amount, $date, $description, $currency, $projectId, $categoryId, $paymentPartnerId, $recurrenceInterval, $recurrenceMultiplier, $recurrenceNextDate, $recurrenceEndDate, $reminderDate, $reminderText, $amountCents, allowTransfer: true)) {
 				return $validationError;
 			}
 			if ($validationError = $this->validateSplitMode($splitMode)) {
 				return $validationError;
+			}
+			if ($type === 'transfer') {
+				if ($projectId === null || !$this->projectUsesSharedEntries($projectId)) {
+					return $this->errorResponse('Internal payments are only available in shared areas.', Http::STATUS_BAD_REQUEST);
+				}
+				if ($this->normalizeSplitUserId($splitUserId) === null) {
+					return $this->errorResponse('Sender and recipient must be different members.', Http::STATUS_BAD_REQUEST);
+				}
 			}
 			$entryUserId = $userId;
 			if ($validationError = $this->validateEntryUserId($projectId, $entryUserId, (string)($entry['user_id'] ?? ''))) {
@@ -4150,9 +4266,19 @@ class EntryController extends Controller {
 			)) {
 				return $validationError;
 			}
+			if ($type === 'transfer' && $splitUserId === $entryUserId) {
+				return $this->errorResponse('Sender and recipient must be different members.', Http::STATUS_BAD_REQUEST);
+			}
 			if ($type !== 'expense') {
 				$isSubscription = false;
 				$isFixedCost = false;
+			}
+			if ($type === 'transfer') {
+				$isChildRelated = false;
+				$isImportant = false;
+				$needsReview = false;
+				$isTaxRelevant = false;
+				$isInsurance = false;
 			}
 			if ($oldEntryKind === 'shared' && ($projectId === null || $oldProjectId !== $projectId)) {
 				return $this->errorResponse('An open shared payment cannot be moved to another area.', Http::STATUS_CONFLICT);
@@ -4263,7 +4389,11 @@ class EntryController extends Controller {
 					throw new \RuntimeException('Shared payments cannot be converted to personal payments.');
 				}
 				$this->recordEntryHistory($id, $workspaceId, $projectId, $entry, $updatedEntry, $historyContext);
-				$this->hashtagService->syncEntryHashtags($id, $workspaceId, $description ?? '');
+				if ($type === 'transfer') {
+					$this->hashtagService->deleteHashtagsForEntries([$id]);
+				} else {
+					$this->hashtagService->syncEntryHashtags($id, $workspaceId, $description ?? '');
+				}
 
 				if ($recurrenceInterval !== null) {
 					$this->setEntryRecurrenceSeriesId($id, empty($entry['recurrence_series_id']) ? $id : (int)$entry['recurrence_series_id'], $workspaceId);
@@ -4311,6 +4441,9 @@ class EntryController extends Controller {
 
 			if (!$entry) {
 				return $this->errorResponse('Not found', Http::STATUS_NOT_FOUND);
+			}
+			if ($this->dbBool($entry['is_locked'] ?? false)) {
+				return $this->errorResponse('This personal payment is controlled by an open shared payment.', Http::STATUS_CONFLICT);
 			}
 			$workspaceId = (int)$entry['workspace_id'];
 
@@ -4556,11 +4689,24 @@ class EntryController extends Controller {
 				return $this->errorResponse('Receipt file not found', Http::STATUS_NOT_FOUND);
 			}
 			$file = $receipt['file'];
-			$response = new StreamResponse($receipt['stream'], Http::STATUS_OK, [
-				'Content-Disposition' => "inline; filename*=UTF-8''" . rawurlencode($file->getName()),
-				'Content-Type' => (string)($attachment['mime_type'] ?: $file->getMimeType() ?: 'application/octet-stream'),
-				'Content-Length' => (string)$file->getSize(),
-			]);
+			$rawMimeType = strtolower(trim((string)($attachment['mime_type'] ?: $file->getMimeType() ?: '')));
+			$safeInline = $rawMimeType !== '' && $this->isSafeAttachmentMimeType($rawMimeType);
+			if ($safeInline) {
+				$headers = [
+					'Content-Disposition' => "inline; filename*=UTF-8''" . rawurlencode($file->getName()),
+					'Content-Type' => $rawMimeType,
+					'Content-Length' => (string)$file->getSize(),
+					'X-Content-Type-Options' => 'nosniff',
+				];
+			} else {
+				$headers = [
+					'Content-Disposition' => "attachment; filename*=UTF-8''" . rawurlencode($file->getName()),
+					'Content-Type' => 'application/octet-stream',
+					'Content-Length' => (string)$file->getSize(),
+					'X-Content-Type-Options' => 'nosniff',
+				];
+			}
+			$response = new StreamResponse($receipt['stream'], Http::STATUS_OK, $headers);
 			$response->setETag($file->getEtag());
 			$response->setLastModified((new \DateTime())->setTimestamp($file->getMTime()));
 			return $response;
@@ -5358,7 +5504,11 @@ class EntryController extends Controller {
 			return number_format(((int)$value) / 100, 2, ',', '.') . ' ' . $currency;
 		}
 		if ($field === 'type') {
-			return $value === 'income' ? $this->l10n->t('Income') : $this->l10n->t('Expense');
+			return match ($value) {
+				'income' => $this->l10n->t('Income'),
+				'transfer' => $this->l10n->t('Internal payment'),
+				default => $this->l10n->t('Expense'),
+			};
 		}
 		if ($field === 'split_mode') {
 			return $this->normalizeSplitMode($value) === 'single_user'
@@ -5507,5 +5657,28 @@ class EntryController extends Controller {
 		}
 
 		return null;
+	}
+
+	private function activeProjectMemberCount(?int $projectId): int {
+		if ($projectId === null || $projectId <= 0) {
+			return 0;
+		}
+		$qb = $this->db->getQueryBuilder();
+		$qb->select('user_id')
+			->from('cobudget_members')
+			->where($qb->expr()->eq('project_id', $qb->createNamedParameter($projectId, \PDO::PARAM_INT)));
+		$result = $qb->executeQuery();
+		$rows = $result->fetchAll();
+		$result->closeCursor();
+
+		$activeCount = 0;
+		foreach ($rows as $row) {
+			$memberId = trim((string)($row['user_id'] ?? ''));
+			if ($memberId !== '' && $this->participantService->isActive($memberId)) {
+				$activeCount++;
+			}
+		}
+
+		return $activeCount;
 	}
 }

@@ -111,15 +111,20 @@
 							:enable-tax-relevant="enableTaxRelevant"
 							:enable-insurance="enableInsurance"
 							:mobile-area="!desktopLayout && hasAreaAssignment(row.entry) ? areaCellProps(row.entry) : null"
-							:paid-by-name="showProjectPayer ? memberName(row.entry.user_id) : ''" />
+							:paid-by-name="showProjectPayer && !isTransferEntry(row.entry) ? memberName(row.entry.user_id) : ''"
+							:transfer-participants-label="isTransferEntry(row.entry) ? transferParticipantsLabel(row.entry) : ''" />
 					</td>
-					<td :data-label="$texts.entry.tableCategory()" :title="row.entry.category_name || null" class="category-cell">
-						<div v-if="row.entry.category_name" class="category-content">
+					<td :data-label="$texts.entry.tableCategory()" :title="categoryDisplayLabel(row.entry) || null" class="category-cell">
+						<div v-if="isTransferEntry(row.entry)" class="category-content">
+							<SwapHorizontalIcon :size="16" aria-hidden="true" />
+							<span class="cell-text">{{ $texts.common.internalPayment() }}</span>
+						</div>
+						<div v-else-if="row.entry.category_name" class="category-content">
 							<CategoryIcon v-if="row.entry.category_icon" :icon="row.entry.category_icon" :size="16" />
 							<span class="cell-text">{{ row.entry.category_name }}</span>
 						</div>
 					</td>
-					<td :data-label="$texts.entry.tablePaymentPartner()" :title="row.entry.paymentPartner || null" class="paymentPartner-cell">{{ row.entry.paymentPartner }}</td>
+					<td :data-label="$texts.entry.tablePaymentPartner()" :title="partnerDisplayLabel(row.entry) || null" class="paymentPartner-cell">{{ partnerDisplayLabel(row.entry) }}</td>
 					<td
 						:data-label="$texts.entry.tableAmount(currency)"
 						class="amount-cell">
@@ -185,6 +190,7 @@ import MenuDownIcon from 'vue-material-design-icons/MenuDown.vue'
 import HistoryIcon from 'vue-material-design-icons/History.vue'
 import PencilIcon from 'vue-material-design-icons/Pencil.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
+import SwapHorizontalIcon from 'vue-material-design-icons/SwapHorizontal.vue'
 import DeleteOutlineIcon from 'vue-material-design-icons/DeleteOutline.vue'
 import MemberIdentity from './MemberIdentity.vue'
 import CategoryIcon from './CategoryIcon.vue'
@@ -211,6 +217,7 @@ export default {
 		HistoryIcon,
 		PencilIcon,
 		PlusIcon,
+		SwapHorizontalIcon,
 		DeleteOutlineIcon,
 		CategoryIcon,
 		EntryAmountCell,
@@ -361,7 +368,7 @@ export default {
 	},
 	computed: {
 		columnContentKey() {
-			const contents = this.desktopLayout ? this.entries.map(entry => [entry.category_name, entry.category_icon, entry.paymentPartner]) : this.entries
+			const contents = this.desktopLayout ? this.entries.map(entry => [this.categoryDisplayLabel(entry), entry.category_icon, this.partnerDisplayLabel(entry)]) : this.entries
 			return JSON.stringify([contents, this.sortEnabled, this.shouldGroupEntries, this.showProjectPayer,
 				this.enableImportantPayments, this.enableReviewPayments, this.enableTaxRelevant, this.enableFixedCosts,
 				this.enableChildRelated, this.enableSubscriptions, this.enableInsurance, this.actionsEnabled, this.showActionsColumn, this.showPayerColumn])
@@ -427,7 +434,7 @@ export default {
 					if (entry.type === 'income') {
 						summaries[key].income += amount
 						summaries[key].balance += amount
-					} else {
+					} else if (entry.type === 'expense') {
 						summaries[key].expense += amount
 						summaries[key].balance -= amount
 					}
@@ -595,8 +602,8 @@ export default {
 			const sortSpace = this.sortEnabled ? 28 : 0
 			const categoryMinimum = Math.ceil(measure(this.$texts.entry.tableCategory(), categoryHeader) + padding(categoryHeader) + sortSpace)
 			const partnerMinimum = Math.ceil(measure(this.$texts.entry.tablePaymentPartner(), partnerHeader) + padding(partnerHeader) + sortSpace)
-			const categoryWidth = Math.ceil(Math.max(categoryMinimum, ...this.entries.map(entry => measure(entry.category_name, categoryCell) + (entry.category_name && entry.category_icon ? 24 : 0) + padding(categoryCell))))
-			const partnerWidth = Math.ceil(Math.max(partnerMinimum, ...this.entries.map(entry => measure(entry.paymentPartner, partnerCell) + padding(partnerCell))))
+			const categoryWidth = Math.ceil(Math.max(categoryMinimum, ...this.entries.map(entry => measure(this.categoryDisplayLabel(entry), categoryCell) + ((this.isTransferEntry(entry) || (entry.category_name && entry.category_icon)) ? 24 : 0) + padding(categoryCell))))
+			const partnerWidth = Math.ceil(Math.max(partnerMinimum, ...this.entries.map(entry => measure(this.partnerDisplayLabel(entry), partnerCell) + padding(partnerCell))))
 			const reserved = [...container.querySelectorAll('thead .col-date, thead .col-amount, thead .col-actions, thead .col-user')].reduce((total, header) => total + header.getBoundingClientRect().width, 0)
 			const widths = fitPaymentColumns({ availableWidth: container.clientWidth - reserved, categoryWidth, partnerWidth, categoryMinimum, partnerMinimum })
 			if (widths.category !== this.columnWidths?.category || widths.partner !== this.columnWidths?.partner) this.columnWidths = widths
@@ -802,7 +809,25 @@ export default {
 			return !this.isProjectMode && !!entry.is_locked && !!entry.source_entry_id
 				&& !!entry.project_id && !this.isAreaSettled(entry)
 		},
+		isTransferEntry(entry) {
+			return entry?.type === 'transfer'
+		},
+		transferRecipientName(entry) {
+			return entry?.split_user_display_name || (entry?.split_user_id ? this.memberName(entry.split_user_id) : '')
+		},
+		transferParticipantsLabel(entry) {
+			return [this.actualPayerName(entry), this.transferRecipientName(entry)].filter(Boolean).join(' → ')
+		},
+		categoryDisplayLabel(entry) {
+			return this.isTransferEntry(entry) ? this.$texts.common.internalPayment() : (entry?.category_name || '')
+		},
+		partnerDisplayLabel(entry) {
+			return this.isTransferEntry(entry) ? this.transferParticipantsLabel(entry) : (entry?.paymentPartner || '')
+		},
 		amountTooltip(entry) {
+			if (this.isTransferEntry(entry)) {
+				return this.$texts.entry.internalPaymentSummary(this.actualPayerName(entry) || '–', this.transferRecipientName(entry) || '–')
+			}
 			if (this.isProjectMode) {
 				return ''
 			}

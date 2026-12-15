@@ -829,6 +829,7 @@ namespace CoBudget\Tests {
 				int $amountCents,
 				string $currency,
 				string $description = '',
+				string $transferRecipientUserId = '',
 			): void {}
 		};
 

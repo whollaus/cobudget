@@ -63,6 +63,9 @@ Après une interruption, affichez à nouveau l’aperçu des mêmes données pou
 
 ## Import automatique depuis un dossier
 
+Chaque compte peut créer jusqu’à 50 règles d’import par dossier pour l’ensemble des espaces de travail.
+Les règles en pause et celles des espaces archivés comptent dans cette limite.
+
 1. Ouvrez **Paramètres → Importation et API → Importations automatiques**. Sur la ligne de la destination souhaitée, choisissez un dossier dans Fichiers Nextcloud. À l’ouverture des paramètres, CoBudget prépare le dossier `CoBudget/Import`. Utilisez un dossier distinct par destination. Le dossier reste réservé lorsque l’import est en pause.
 2. Choisissez l’intervalle (toutes les 5 ou 15 minutes, toutes les heures ou tous les jours) et les notifications (aucune, uniquement en cas d’erreur ou après chaque import), puis activez **Actif**. Dès qu’un import est actif, **Paramètres → Rappels et notifications** permet de choisir Nextcloud, l’e-mail ou votre conversation Talk personnelle, selon les services disponibles sur le serveur.
 3. Déposez les fichiers `.json` complets directement dans le dossier choisi. Les tâches d’arrière-plan de Nextcloud vérifient le dossier à l’intervalle configuré. Pour le vérifier immédiatement, utilisez le bouton de lecture à côté de **Actif**. Un import volumineux peut nécessiter plusieurs passages.

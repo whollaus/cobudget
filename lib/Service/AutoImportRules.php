@@ -14,6 +14,8 @@ use OCP\IDBConnection;
 use OCP\Lock\ILockingProvider;
 
 class AutoImportRules {
+	public const MAX_RULES_PER_USER = 50;
+	public const DUE_BATCH_LIMIT = 20;
 	private const TABLE = 'cobudget_import_rules';
 
 	public function __construct(
@@ -60,16 +62,71 @@ class AutoImportRules {
 		}
 	}
 
-	public function due(int $now): array {
+	private function dueBaseQuery(int $now): IQueryBuilder {
 		$q = self::outsideArchive($this->db);
 		$q->innerJoin('r', 'preferences', 'p', $q->expr()->eq('p.userid', 'r.user_id'))
 			->andWhere($q->expr()->eq('p.appid', $q->createNamedParameter('cobudget')))
 			->andWhere($q->expr()->eq('p.configkey', $q->createNamedParameter('enable_payment_imports')))
 			->andWhere($q->expr()->eq('p.configvalue', $q->createNamedParameter('yes')))
 			->andWhere($q->expr()->eq('r.enabled', $q->createNamedParameter(true, IQueryBuilder::PARAM_BOOL)))
-			->andWhere($q->expr()->lte('r.next_run', $q->createNamedParameter($now, IQueryBuilder::PARAM_INT)))
-			->orderBy('r.next_run')->addOrderBy('r.id')->setMaxResults(20);
-		return $this->rows($q);
+			->andWhere($q->expr()->lte('r.next_run', $q->createNamedParameter($now, IQueryBuilder::PARAM_INT)));
+		return $q;
+	}
+
+	public function due(int $now, int $limit = self::DUE_BATCH_LIMIT): array {
+		$limit = max(1, $limit);
+		$userQuery = $this->dueBaseQuery($now);
+		$userQuery->select('r.user_id')
+			->selectAlias($userQuery->func()->min('r.next_run'), 'earliest_next_run')
+			->selectAlias($userQuery->func()->min('r.id'), 'earliest_id')
+			->groupBy('r.user_id')
+			->orderBy('earliest_next_run', 'ASC')
+			->addOrderBy('earliest_id', 'ASC')
+			->setMaxResults($limit);
+		$result = $userQuery->executeQuery();
+		try {
+			$userRows = $result->fetchAll();
+		} finally {
+			$result->closeCursor();
+		}
+		$dueUsers = array_column($userRows, 'user_id');
+		if ($dueUsers === []) {
+			return [];
+		}
+
+		$perUserLimit = max(1, $limit - count($dueUsers) + 1);
+		$queues = [];
+		foreach ($dueUsers as $uid) {
+			$q = $this->dueBaseQuery($now);
+			$q->andWhere($q->expr()->eq('r.user_id', $q->createNamedParameter((string)$uid)))
+				->orderBy('r.next_run', 'ASC')
+				->addOrderBy('r.id', 'ASC')
+				->setMaxResults($perUserLimit);
+			$queue = $this->rows($q);
+			if ($queue !== []) {
+				$queues[] = $queue;
+			}
+		}
+
+		$selected = [];
+		$round = 0;
+		while (count($selected) < $limit && $queues !== []) {
+			$nextQueues = [];
+			foreach ($queues as $queue) {
+				if (isset($queue[$round])) {
+					$selected[] = $queue[$round];
+					if (count($selected) === $limit) {
+						return $selected;
+					}
+					if (isset($queue[$round + 1])) {
+						$nextQueues[] = $queue;
+					}
+				}
+			}
+			$queues = $nextQueues;
+			$round++;
+		}
+		return $selected;
 	}
 
 	/** Re-read under the same mutex used by the runner, edit and removal. */
@@ -148,6 +205,8 @@ class AutoImportRules {
 		$write = function (?array $existing) use ($id, $userId, $workspaceId, $projectId, $folder, $path, $interval, $mode, $enabled, $timezone, $validateProject, $selectedFolderId): array {
 			if ($id !== null) {
 				$this->assertOwner($existing, $userId, $workspaceId);
+			} elseif ($this->countForUser($userId) >= self::MAX_RULES_PER_USER) {
+				throw new \DomainException('You have reached the maximum number of automatic import rules.', Http::STATUS_CONFLICT);
 			}
 			if ($projectId !== null && ($enabled || $existing === null || $existing['project_id'] !== $projectId)) {
 				$validateProject($projectId);
@@ -305,6 +364,19 @@ class AutoImportRules {
 	public function assertOwner(?array $row, string $userId, int $workspaceId): void {
 		if ($row === null || $row['user_id'] !== $userId || $row['workspace_id'] !== $workspaceId) {
 			throw new \DomainException('Automatic import not found.', Http::STATUS_NOT_FOUND);
+		}
+	}
+
+	private function countForUser(string $userId): int {
+		$q = $this->db->getQueryBuilder();
+		$result = $q->select($q->func()->count('*'))
+			->from(self::TABLE)
+			->where($q->expr()->eq('user_id', $q->createNamedParameter($userId)))
+			->executeQuery();
+		try {
+			return (int)$result->fetchOne();
+		} finally {
+			$result->closeCursor();
 		}
 	}
 

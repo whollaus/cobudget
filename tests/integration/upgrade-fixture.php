@@ -92,6 +92,12 @@ $fixture = json_decode(file_get_contents($base . '/fixture.json'), true, flags: 
 foreach (array_keys($fixture['graph']['entries']) as $index) {
 	$fixture['graph']['entries'][$index]['import_key'] = null;
 }
+// Settlements predating internal payments must gain two zero totals on upgrade and restore.
+foreach ($fixture['graph']['settlement_balances'] as $index => $balance) {
+	$zero = is_string($balance['balance_cents']) ? '0' : 0;
+	$fixture['graph']['settlement_balances'][$index]['transfer_sent_cents'] = $zero;
+	$fixture['graph']['settlement_balances'][$index]['transfer_received_cents'] = $zero;
+}
 $collect = static fn(): array => (new ReflectionMethod($backup, 'collectFullBackupData'))->invoke($backup);
 if ($options['phase'] === 'prepare-crash') {
 	$archive = $backup->createFullBackup($uid, 'CoBudgetCrash', 10);

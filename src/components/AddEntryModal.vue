@@ -1,7 +1,7 @@
 <template>
 	<NcAppSidebar
 		class="entry-sidebar"
-		:class="{ 'entry-sidebar--initializing': isInitializingEntry, 'entry-sidebar--mobile-save-visible': showMobileHeaderSave, 'entry-sidebar--closing': !isOpen, 'entry-sidebar--type-field-header': $enableIncomes && isWideViewport }"
+		:class="{ 'entry-sidebar--initializing': isInitializingEntry, 'entry-sidebar--mobile-save-visible': showMobileHeaderSave, 'entry-sidebar--closing': !isOpen, 'entry-sidebar--type-field-header': showEntryTypeField && isWideViewport }"
 		:name="sidebarTitle"
 		aria-labelledby="entry-sidebar-title"
 		:open="isOpen"
@@ -39,9 +39,9 @@
 						</template>
 					</NcButton>
 				</div>
-				<EntrySidebarHeading :class="{ 'hidden-visually entry-type-accessible-heading': $enableIncomes && isWideViewport }" :title="sidebarTitle">{{ sidebarTitle }}</EntrySidebarHeading>
-				<EntryTypeField v-if="$enableIncomes && isWideViewport" ref="paymentTypeSelect" header
-					:model-value="entryTypeChoice" :options="entryTypeOptions" :disabled="loading || isInitializingEntry"
+				<EntrySidebarHeading :class="{ 'hidden-visually entry-type-accessible-heading': showEntryTypeField && isWideViewport }" :title="sidebarTitle">{{ sidebarTitle }}</EntrySidebarHeading>
+				<EntryTypeField v-if="showEntryTypeField && isWideViewport" ref="paymentTypeSelect" header
+					:model-value="entryTypeChoice" :options="entryTypeOptions" :disabled="loading || isInitializingEntry || (isEditing && isTransfer)"
 					@update:model-value="selectEntryType" />
 			</div>
 		</template>
@@ -60,8 +60,8 @@
 					<NcNoteCard v-if="isReleasedPersonal" type="info" class="entry-notice" :text="$texts.entry.releasedPersonalNotice()" />
 					<NcNoteCard v-for="(message, index) in [projectsError, lookupsError, membersError].filter(Boolean)" :key="index" type="error" class="entry-notice" :text="message" />
 
-					<EntryTypeField v-if="$enableIncomes && !isWideViewport" ref="paymentTypeSelect"
-						:model-value="entryTypeChoice" :options="entryTypeOptions" :disabled="loading || isInitializingEntry"
+					<EntryTypeField v-if="showEntryTypeField && !isWideViewport" ref="paymentTypeSelect"
+						:model-value="entryTypeChoice" :options="entryTypeOptions" :disabled="loading || isInitializingEntry || (isEditing && isTransfer)"
 						@update:model-value="selectEntryType" />
 
 					<div class="entry-required-panel">
@@ -80,7 +80,10 @@
 						</div>
 
 						<div class="form-group amount-col core-amount">
-							<label for="entry-amount">{{ $texts.entry.amount() }}</label>
+							<div class="amount-label-row">
+								<label for="entry-amount">{{ $texts.entry.amount() }}</label>
+								<span v-if="amountLivePreview" class="amount-expression-preview" aria-live="polite">{{ amountLivePreview }}</span>
+							</div>
 							<div
 								class="amount-input-wrap"
 								:class="{
@@ -88,7 +91,34 @@
 								}">
 
 								<div class="amount-value-wrap" @click="focusAmountInput">
-									<span v-if="$currency" class="amount-currency-prefix" aria-hidden="true">{{ $currency }}</span>
+									<button
+										v-if="showMobileCalculatorToggle"
+										type="button"
+										class="amount-calculator-toggle"
+										:class="{ 'is-active': showAmountCalculatorRow }"
+										:aria-label="showAmountCalculatorRow ? $texts.entry.hideAmountCalculator() : $texts.entry.showAmountCalculator()"
+										:title="showAmountCalculatorRow ? $texts.entry.hideAmountCalculator() : $texts.entry.showAmountCalculator()"
+										:aria-expanded="showAmountCalculatorRow ? 'true' : 'false'"
+										aria-controls="entry-amount-calculator"
+										tabindex="-1"
+										@pointerdown.prevent
+										@click.stop="toggleAmountCalculatorBar">
+										<svg class="amount-calculator-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+											<rect x="4" y="2" width="16" height="20" rx="2" />
+											<line x1="8" y1="6.5" x2="16" y2="6.5" />
+											<circle cx="8" cy="11" r="1" fill="currentColor" stroke="none" />
+											<circle cx="12" cy="11" r="1" fill="currentColor" stroke="none" />
+											<circle cx="16" cy="11" r="1" fill="currentColor" stroke="none" />
+											<circle cx="8" cy="14.5" r="1" fill="currentColor" stroke="none" />
+											<circle cx="12" cy="14.5" r="1" fill="currentColor" stroke="none" />
+											<circle cx="16" cy="14.5" r="1" fill="currentColor" stroke="none" />
+											<circle cx="8" cy="18" r="1" fill="currentColor" stroke="none" />
+											<circle cx="12" cy="18" r="1" fill="currentColor" stroke="none" />
+											<circle cx="16" cy="18" r="1" fill="currentColor" stroke="none" />
+										</svg>
+										<ChevronDownIcon :size="16" class="amount-calculator-chevron" :class="{ 'disclosure-open': showAmountCalculatorRow }" aria-hidden="true" />
+									</button>
+									<span v-else-if="$currency" class="amount-currency-prefix" aria-hidden="true">{{ $currency }}</span>
 									<input
 										type="text"
 										id="entry-amount"
@@ -103,7 +133,8 @@
 										spellcheck="false"
 										pattern="[0-9.,+*\/\-]*"
 										@input="sanitizeAmountInput"
-										@blur="evaluateAmount"
+										@focus="handleAmountFocus"
+										@blur="handleAmountBlur"
 										@keydown.enter.prevent="focusPaymentPartnerLookup"
 										class="form-control amount-input"
 									required
@@ -111,16 +142,35 @@
 								</div>
 							</div>
 						</div>
+						<div
+							v-if="showAmountCalculatorRow"
+							id="entry-amount-calculator"
+							class="amount-calculator-bar"
+							role="group"
+							:aria-label="$texts.entry.amountCalculatorActions()">
+							<button
+								v-for="action in amountCalculatorButtons"
+								:key="action.operator"
+								type="button"
+								class="amount-calculator-key"
+								:class="{ 'is-pressed': activeCalculatorKey === action.operator }"
+								:aria-label="action.label"
+								tabindex="-1"
+								@pointerdown.prevent
+								@click="handleAmountCalculatorAction(action.operator)">
+								<component :is="action.icon" :size="20" aria-hidden="true" />
+							</button>
+						</div>
 					</div>
 
 					<div class="entry-details-grid">
-						<EntryLookupSelect ref="paymentPartnerLookupTrigger" class="form-group detail-paymentPartner"
+						<EntryLookupSelect v-if="!isTransfer" ref="paymentPartnerLookupTrigger" class="form-group detail-paymentPartner"
 							input-id="entry-payment-partner" :label="paymentPartnerLabel" :clear-label="$texts.entry.clearPaymentPartner()"
 							:value="paymentPartnerLookupSelection" :disabled="loading || isInitializingEntry"
 							:get-sections="query => lookupSelectSections('paymentPartner', query)" :exact-match="name => exactLookupMatch('paymentPartner', name)"
 							@select="selectNativeLookup('paymentPartner', $event)" @create="createNativeLookup('paymentPartner', $event)"
 							@open="focusedLookupField = 'paymentPartner'" @close="handleNativeLookupClose('paymentPartner')" />
-						<EntryLookupSelect ref="categoryLookupTrigger" class="form-group detail-category"
+						<EntryLookupSelect v-if="!isTransfer" ref="categoryLookupTrigger" class="form-group detail-category"
 							input-id="entry-category" :label="$texts.entry.category()" :clear-label="$texts.entry.clearCategory()" is-category
 							:value="categoryLookupSelection" :disabled="loading || isInitializingEntry"
 							:get-sections="query => lookupSelectSections('category', query)" :exact-match="name => exactLookupMatch('category', name)"
@@ -132,7 +182,7 @@
 							<NcInputField id="entry-description" v-model="entry.description" class="cobudget-native-field" label-outside :placeholder="$texts.entry.descriptionPlaceholder()" :disabled="loading" />
 						</div>
 
-						<div class="form-group tags-group detail-tags" v-if="hasAvailableTags">
+						<div class="form-group tags-group detail-tags" v-if="!isTransfer && hasAvailableTags">
 							<div id="entry-labels-heading" class="entry-group-label">{{ $texts.settings.labels() }}</div>
 							<div class="tags-toggles" role="group" aria-labelledby="entry-labels-heading">
 								<label class="tag-toggle" v-if="$enableImportantPayments">
@@ -169,7 +219,7 @@
 					<div
 						v-if="$enableProjects && (entry.projectId || activeProjects.length > 0)"
 							class="assignment-fields">
-							<div class="project-assignment-row" :class="{ 'has-project-payer': showProjectPayerSelect, 'has-split-mode': showProjectSplitMode }">
+							<div class="project-assignment-row" :class="{ 'has-project-payer': showProjectPayerSelect, 'has-split-mode': showProjectSplitMode && !isTransfer, 'has-transfer-recipient': showTransferRecipientSelect }">
 								<div class="form-group detail-project" :class="{ 'detail-project--direct': useDirectAreaSelection, 'detail-project--single-column': areaSelectionOptions.length <= 3 }">
 									<label for="entry-project">{{ $texts.entry.area() }}</label>
 									<div
@@ -227,7 +277,7 @@
 										<template #selected-option="member"><MemberIdentity class="entry-member-selection" :title="member.displayName" :user-id="member.id" :display-name="member.displayName" :is-former="member.isFormer" /></template>
 									</NcSelect>
 								</div>
-								<div class="form-group detail-split-mode" v-if="showProjectSplitMode">
+								<div class="form-group detail-split-mode" v-if="showProjectSplitMode && !isTransfer">
 									<label for="entry-project-split">{{ $texts.entry.split() }}</label>
 									<NcSelect v-model="projectSplitChoice" input-id="entry-project-split" class="cobudget-native-select entry-member-select" label-outside :input-label="$texts.entry.split()" :options="projectSplitChoices" label="label" :clearable="false" :searchable="false" :selectable="isSelectableProjectMember" :disabled="loading">
 										<template #option="option">
@@ -240,7 +290,15 @@
 										</template>
 									</NcSelect>
 								</div>
+								<div class="form-group detail-transfer-recipient" v-if="showTransferRecipientSelect">
+									<label for="entry-transfer-recipient">{{ $texts.entry.transferTo() }}</label>
+									<NcSelect v-model="transferRecipientChoice" input-id="entry-transfer-recipient" class="cobudget-native-select entry-member-select" label-outside :input-label="$texts.entry.transferTo()" :options="projectSplitOptions" label="displayName" :clearable="false" :searchable="false" :selectable="isSelectableProjectMember" :disabled="loading || isInitializingEntry">
+										<template #option="member"><MemberIdentity :user-id="member.id" :display-name="member.displayName" :is-former="member.isFormer" :size="32" /></template>
+										<template #selected-option="member"><MemberIdentity class="entry-member-selection" :title="member.displayName" :user-id="member.id" :display-name="member.displayName" :is-former="member.isFormer" /></template>
+									</NcSelect>
+								</div>
 							</div>
+							<NcNoteCard v-if="transferParticipantsError" type="error" class="entry-notice" :text="transferParticipantsError" />
 						</div>
 
 					</div>
@@ -439,6 +497,7 @@ import { sortAreasByName } from '../utils/areaSorting'
 import { categoryParentId, sortCategoriesHierarchically } from '../utils/categoryHierarchy'
 import { localDateKey, millisecondsUntilNextLocalDay, shouldRefreshDefaultEntryDate } from '../utils/entryDefaultDate'
 import { hasEntryFormChanges, snapshotEntryForm } from '../utils/entryFormState'
+import { evaluateAmountExpression, hasAmountOperator, insertAmountOperator } from '../utils/amountExpression'
 import EntryLookupSelect from './EntryLookupSelect.vue'
 import CloseIcon from 'vue-material-design-icons/Close.vue'
 import ContentSaveIcon from 'vue-material-design-icons/ContentSave.vue'
@@ -446,6 +505,10 @@ import DeleteOutlineIcon from 'vue-material-design-icons/TrashCanOutline.vue'
 import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 import PaperclipIcon from 'vue-material-design-icons/Paperclip.vue'
 import BellOutlineIcon from 'vue-material-design-icons/BellOutline.vue'
+import PlusIcon from 'vue-material-design-icons/Plus.vue'
+import MinusIcon from 'vue-material-design-icons/Minus.vue'
+import DivisionIcon from 'vue-material-design-icons/Division.vue'
+import EqualIcon from 'vue-material-design-icons/Equal.vue'
 import AreaIcon from './AreaIcon.vue'
 import NcAppSidebar from '@nextcloud/vue/components/NcAppSidebar'
 import NcButton from '@nextcloud/vue/components/NcButton'
@@ -463,7 +526,7 @@ const normalizedPositiveId = value => {
 
 export default {
 	name: 'EntrySidebar',
-	components: { NcTextArea, ArrowRightIcon, EntryHistoryModal, HistoryIcon, BellOutlineIcon, EntrySidebarHeading, EntryTypeField, DialogTransition, DisabledActionHint, NcDialog, NcNoteCard, NcLoadingIcon, EntryLookupSelect, NcInputField, ChevronRightIcon, NcSelect, MemberIdentity, AccountMultipleIcon, CategoryIcon, NavigationIcon, ModalActions, CloseIcon, ContentSaveIcon, DeleteOutlineIcon, ChevronDownIcon, PaperclipIcon, AreaIcon, NcAppSidebar, NcButton },
+	components: { NcTextArea, ArrowRightIcon, EntryHistoryModal, HistoryIcon, BellOutlineIcon, PlusIcon, MinusIcon, DivisionIcon, EqualIcon, EntrySidebarHeading, EntryTypeField, DialogTransition, DisabledActionHint, NcDialog, NcNoteCard, NcLoadingIcon, EntryLookupSelect, NcInputField, ChevronRightIcon, NcSelect, MemberIdentity, AccountMultipleIcon, CategoryIcon, NavigationIcon, ModalActions, CloseIcon, ContentSaveIcon, DeleteOutlineIcon, ChevronDownIcon, PaperclipIcon, AreaIcon, NcAppSidebar, NcButton },
 	emits: ['opened', 'closed', 'mode-changed', 'saved'],
 	props: {
 		projectId: {
@@ -552,6 +615,12 @@ export default {
 			isWideViewport: false,
 			mobileHeaderViewportMedia: null,
 			isMobileHeaderViewport: false,
+			mobileCalculatorMedia: null,
+			isMobileCalculatorViewport: false,
+			amountInputFocused: false,
+			showAmountCalculatorBar: false,
+			activeCalculatorKey: null,
+			activeCalculatorKeyTimer: null,
 			mobileFormFieldFocused: false,
 			mobileFocusTimer: null,
 			currentDateKey: localDateKey(now),
@@ -563,7 +632,7 @@ export default {
 	},
 	computed: {
 		sidebarTitle() {
-			if (this.isWideViewport) return this.modalTitle;
+			if (this.isWideViewport || this.isTransfer) return this.modalTitle;
 			if (this.isEditing) return this.$texts.entry.editPayment();
 			if (this.isDuplicateMode) return this.$texts.entry.copyPayment();
 			if (this.isFutureContext) return this.$texts.entry.planPayment();
@@ -572,9 +641,34 @@ export default {
 		modalTitle() {
 			return this.entryTypeTitle(this.entry.type);
 		},
+		isTransfer() {
+			return this.entry.type === 'transfer';
+		},
+		activeProjectMembers() {
+			return this.normalizedProjectMembers.filter(member => this.isSelectableProjectMember(member));
+		},
+		isSelectedAreaShared() {
+			if (!this.$enableSharedProjects || !this.entry.projectId) {
+				return false;
+			}
+			const project = this.selectedProject;
+			if (this.activeProjectMembers.length >= 2) {
+				return true;
+			}
+			if (project && !Array.isArray(project.members)) {
+				return (parseInt(project.member_count, 10) || 1) >= 2 && project.is_shared !== false;
+			}
+			return false;
+		},
+		showEntryTypeField() {
+			return this.entryTypeOptions.length > 1 || (this.isEditing && this.isTransfer);
+		},
 		dateLabel() {
 			if (this.isFutureContext && !this.isEditing) {
 				return this.$texts.entry.plannedFor();
+			}
+			if (this.isTransfer) {
+				return this.$texts.entry.tableDate();
 			}
 			return this.entry.type === 'income' ? this.$texts.entry.receivedOn() : this.$texts.entry.paidOn();
 		},
@@ -583,10 +677,19 @@ export default {
 			return this.$currency ? `${label} (${this.$currency})` : label;
 		},
 		entryTypeOptions() {
-			return [
+			if (this.isEditing && this.isTransfer) {
+				return [{ value: 'transfer', label: this.entryTypeTitle('transfer') }];
+			}
+			const options = [
 				{ value: 'expense', label: this.entryTypeTitle('expense') },
-				{ value: 'income', label: this.entryTypeTitle('income') }
 			];
+			if (this.$enableIncomes !== false) {
+				options.push({ value: 'income', label: this.entryTypeTitle('income') });
+			}
+			if (!this.isEditing && this.isSelectedAreaShared) {
+				options.push({ value: 'transfer', label: this.entryTypeTitle('transfer') });
+			}
+			return options;
 		},
 		entryTypeChoice() {
 			return this.entryTypeOptions.find(option => option.value === this.entry.type);
@@ -652,9 +755,45 @@ export default {
 		selectedPaymentPartnerNumber() {
 			return String(this.selectedPaymentPartner()?.number ?? '').trim();
 		},
+		hasAmountInputValue() {
+			return String(this.entry.amountDisplay || '').trim().length > 0;
+		},
+		showMobileCalculatorToggle() {
+			return this.isMobileCalculatorViewport
+				&& this.amountInputFocused
+				&& this.hasAmountInputValue
+				&& !this.loading
+				&& !this.isInitializingEntry;
+		},
+		showAmountCalculatorRow() {
+			return this.showMobileCalculatorToggle && this.showAmountCalculatorBar;
+		},
+		amountLivePreview() {
+			if (!this.amountInputFocused || !hasAmountOperator(this.entry.amountDisplay)) {
+				return '';
+			}
+			const result = evaluateAmountExpression(this.entry.amountDisplay, this.$parseAmount);
+			if (result === null) {
+				return '';
+			}
+			const formatted = this.$currency
+				? this.$formatMoney(result, this.$currency)
+				: this.$formatInputAmount(result);
+			return `= ${formatted}`;
+		},
+		amountCalculatorButtons() {
+			return [
+				{ operator: '*', symbol: '×', icon: 'CloseIcon', label: this.$texts.entry.amountCalculatorMultiply() },
+				{ operator: '/', symbol: '÷', icon: 'DivisionIcon', label: this.$texts.entry.amountCalculatorDivide() },
+				{ operator: '+', symbol: '+', icon: 'PlusIcon', label: this.$texts.entry.amountCalculatorAdd() },
+				{ operator: '-', symbol: '−', icon: 'MinusIcon', label: this.$texts.entry.amountCalculatorSubtract() },
+				{ operator: '=', symbol: '=', icon: 'EqualIcon', label: this.$texts.entry.amountCalculatorEvaluate() },
+			];
+		},
 		isValid() {
-			const amt = this.$parseAmount(this.entry.amountDisplay)
-			return !isNaN(amt) && amt > 0;
+			const evaluated = evaluateAmountExpression(this.entry.amountDisplay, this.$parseAmount, { allowTrailingOperators: true });
+			const amt = evaluated !== null ? evaluated : this.$parseAmount(this.entry.amountDisplay);
+			return amt !== null && !isNaN(amt) && amt > 0;
 		},
 		filteredCategories() {
 			return sortCategoriesHierarchically(this.categories.filter(c => c.type === this.entry.type || !c.type));
@@ -708,12 +847,26 @@ export default {
 		saveActionBusyLabel() {
 			return this.$texts.common.saveBusy();
 		},
+		transferParticipantsError() {
+			if (!this.isTransfer) {
+				return '';
+			}
+			if (!this.entry.projectId || (!this.isEditing && !this.isSelectedAreaShared)) {
+				return '';
+			}
+			if (!this.entry.userId || !this.entry.splitUserId || this.entry.userId === this.entry.splitUserId) {
+				return this.$texts.entry.transferSameUserError();
+			}
+			return '';
+		},
 		isSaveDisabled() {
 			return !this.isValid
 				|| this.loading
 				|| this.isInitializingEntry
 				|| !!this.reminderLoadError
 				|| this.invalidPaymentReminder
+				|| !!this.transferParticipantsError
+				|| (this.isTransfer && !this.isEditing && !this.isSelectedAreaShared)
 				|| (this.isEditing && !this.hasUnsavedChanges);
 		},
 		showMobileHeaderSave() {
@@ -804,7 +957,32 @@ export default {
 			},
 			set(option) {
 				const member = this.projectPayerOptions.find(member => member.id === option?.id);
-				if (!this.isReleasedPersonal && !this.loading && member && this.isSelectableProjectMember(member)) this.entry.userId = member.id;
+				if (!this.isReleasedPersonal && !this.loading && member && this.isSelectableProjectMember(member)) {
+					const previousUserId = this.entry.userId;
+					this.entry.userId = member.id;
+					if (this.isTransfer && this.entry.splitUserId === member.id && previousUserId && previousUserId !== member.id) {
+						if (this.projectSplitOptions.some(item => item.id === previousUserId && this.isSelectableProjectMember(item))) {
+							this.entry.splitUserId = previousUserId;
+						}
+					}
+				}
+			}
+		},
+		transferRecipientChoice: {
+			get() {
+				return this.projectSplitOptions.find(member => member.id === this.entry.splitUserId) || null;
+			},
+			set(option) {
+				const member = this.projectSplitOptions.find(member => member.id === option?.id);
+				if (!this.isReleasedPersonal && !this.loading && member && this.isSelectableProjectMember(member)) {
+					const previousRecipientId = this.entry.splitUserId;
+					this.entry.splitUserId = member.id;
+					if (this.entry.userId === member.id && previousRecipientId && previousRecipientId !== member.id) {
+						if (this.projectPayerOptions.some(item => item.id === previousRecipientId && this.isSelectableProjectMember(item))) {
+							this.entry.userId = previousRecipientId;
+						}
+					}
+				}
 			}
 		},
 		projectSplitChoices() {
@@ -829,13 +1007,17 @@ export default {
 		showProjectPayerSelect() {
 			return !this.isReleasedPersonal && this.$enableSharedProjects && !!this.entry.projectId && this.projectPayerOptions.length > 1;
 		},
+		showTransferRecipientSelect() {
+			return this.isTransfer && !this.isReleasedPersonal && this.$enableSharedProjects && !!this.entry.projectId && this.projectSplitOptions.length > 1;
+		},
 		showProjectSplitMode() {
-			return !this.isReleasedPersonal && this.$enableSharedProjects
+			return !this.isTransfer && !this.isReleasedPersonal && this.$enableSharedProjects
 				&& !!this.entry.projectId
 				&& this.normalizedProjectMembers.length > 1
 				&& this.projectSplitOptions.length > 0;
 		},
 		projectPayerLabel() {
+			if (this.isTransfer) return this.$texts.entry.transferFrom();
 			return this.entry.type === 'income' ? this.$texts.entry.receivedBy() : this.$texts.entry.paidBy();
 		},
 		splitModeChoice: {
@@ -984,6 +1166,9 @@ export default {
 			this.mobileHeaderViewportMedia = window.matchMedia('(max-width: 768px)');
 			this.updateMobileHeaderViewport(this.mobileHeaderViewportMedia);
 			this.mobileHeaderViewportMedia.addEventListener?.('change', this.updateMobileHeaderViewport);
+			this.mobileCalculatorMedia = window.matchMedia('(max-width: 768px), (hover: none) and (pointer: coarse)');
+			this.updateMobileCalculatorViewport(this.mobileCalculatorMedia);
+			this.mobileCalculatorMedia.addEventListener?.('change', this.updateMobileCalculatorViewport);
 		}
 		this.scheduleDefaultDateRefresh();
 	},
@@ -993,12 +1178,14 @@ export default {
 		document.removeEventListener('visibilitychange', this.handleEntryDateVisibilityChange);
 		this.wideViewportMedia?.removeEventListener?.('change', this.updateWideViewport);
 		this.mobileHeaderViewportMedia?.removeEventListener?.('change', this.updateMobileHeaderViewport);
+		this.mobileCalculatorMedia?.removeEventListener?.('change', this.updateMobileCalculatorViewport);
 		if (this.ignorePopStateTimer) {
 			window.clearTimeout(this.ignorePopStateTimer);
 			this.ignorePopStateTimer = null;
 		}
 		this.clearDefaultDateRefreshTimer();
 		this.clearMobileFocusTimer();
+		this.clearActiveCalculatorKey();
 		this.closePaymentHistory();
 		this.releaseModalHistory({ skipBack: true });
 	},
@@ -1022,6 +1209,13 @@ export default {
 			this.restoreGlobalLookupNames(globalLookups);
 			this.categorySelectionSource = this.entry.categoryName ? previousCategorySource : null;
 			await this.ensureProjectMembers(projectId);
+			if (this.isTransfer && !this.isEditing) {
+				if (!this.isSelectedAreaShared) {
+					this.setEntryType('expense');
+				} else {
+					this.entry.splitMode = 'single_user';
+				}
+			}
 			this.syncEntryUserWithProject(this.currentUserId());
 			await this.maybeSuggestCategory();
 		}
@@ -1057,6 +1251,11 @@ export default {
 			this.paymentHistoryRows = []
 		},
 		entryTypeTitle(type) {
+			if (type === 'transfer') {
+				if (this.isEditing) return this.$texts.entry.editInternalPayment();
+				if (this.isDuplicateMode) return this.$texts.entry.copyInternalPayment();
+				return this.$texts.entry.newInternalPayment();
+			}
 			const isIncome = type === 'income';
 			if (this.isEditing) {
 				return isIncome
@@ -1489,6 +1688,10 @@ export default {
 		},
 		focusPaymentPartnerLookup() {
 			this.evaluateAmount();
+			if (this.isTransfer) {
+				this.$el?.querySelector('#entry-description')?.focus({ preventScroll: true });
+				return;
+			}
 			this.focusLookup('paymentPartner');
 		},
 		advanceToCategoryLookup() {
@@ -1511,11 +1714,15 @@ export default {
 			this.$refs?.paymentTypeSelect?.$el?.querySelector('input')?.blur();
 		},
 		setEntryType(type) {
-			const nextType = type === 'income' ? 'income' : 'expense';
+			const nextType = ['income', 'expense', 'transfer'].includes(type) ? type : 'expense';
 			if (this.entry.type === nextType) {
 				return;
 			}
+			if (this.isEditing && (this.isTransfer || nextType === 'transfer')) {
+				return;
+			}
 
+			const previousType = this.entry.type;
 			this.invalidateCategorySuggestion(true);
 			this.categorySelectionSource = null;
 			this.entry.type = nextType;
@@ -1523,11 +1730,23 @@ export default {
 			this.entry.categoryName = '';
 			this.entry.paymentPartnerId = null;
 			this.entry.paymentPartnerName = '';
+			this.showAmountCalculatorBar = false;
 			this.closeLookup();
 
 			if (nextType !== 'expense') {
 				this.entry.isSubscription = false;
 				this.entry.isFixedCost = false;
+			}
+			if (nextType === 'transfer') {
+				this.entry.isChildRelated = false;
+				this.entry.isImportant = false;
+				this.entry.needsReview = false;
+				this.entry.isTaxRelevant = false;
+				this.entry.isInsurance = false;
+				this.syncTransferParticipants();
+			} else if (previousType === 'transfer') {
+				this.entry.splitMode = 'project_shares';
+				this.entry.splitUserId = null;
 			}
 		},
 		isSelectableProjectMember(member) {
@@ -1535,11 +1754,19 @@ export default {
 		},
 		normalizeProjectMember(member) {
 			const id = String(member?.id || member?.userId || member?.uid || '').trim();
+			const shareBasisPoints = parseInt(member?.shareBasisPoints ?? member?.share_basis_points ?? 0, 10) || 0;
+			const rawPercent = member?.sharePercent;
+			const parsedPercent = rawPercent !== undefined && rawPercent !== null && rawPercent !== ''
+				? Number(rawPercent)
+				: NaN;
+			const sharePercent = Number.isFinite(parsedPercent)
+				? Math.round(parsedPercent * 100) / 100
+				: shareBasisPoints / 100;
 			return {
 				id,
 				displayName: member?.displayName || member?.displayname || id,
-				shareBasisPoints: parseInt(member?.shareBasisPoints ?? member?.share_basis_points ?? 0, 10) || 0,
-				sharePercent: Math.round(parseFloat(member?.sharePercent ?? 0) || 0),
+				shareBasisPoints,
+				sharePercent,
 				isFormer: member?.isFormer === true || member?.is_former === true,
 				isActive: member?.isActive !== false && member?.is_active !== false
 			};
@@ -1625,18 +1852,46 @@ export default {
 			const preferred = preferredUserId || this.entry.userId || currentUserId;
 			if (members.some(member => member.id === preferred)) {
 				this.entry.userId = preferred;
-				this.syncSplitUserWithProjectMembers(this.projectSplitOptions);
-				return;
-			}
-
-			if (members.some(member => member.id === currentUserId)) {
+			} else if (members.some(member => member.id === currentUserId)) {
 				this.entry.userId = currentUserId;
-				this.syncSplitUserWithProjectMembers(this.projectSplitOptions);
+			} else {
+				this.entry.userId = members[0].id;
+			}
+			if (this.isTransfer) {
+				this.syncTransferParticipants();
 				return;
 			}
-
-			this.entry.userId = members[0].id;
 			this.syncSplitUserWithProjectMembers(this.projectSplitOptions);
+		},
+		syncTransferParticipants() {
+			if (!this.isTransfer) {
+				return;
+			}
+			this.entry.splitMode = 'single_user';
+			const selectable = this.activeProjectMembers;
+			if (!selectable.length) {
+				this.entry.splitUserId = null;
+				return;
+			}
+			if (!this.projectPayerOptions.some(member => member.id === this.entry.userId)) {
+				const currentUserId = this.currentUserId();
+				this.entry.userId = selectable.some(member => member.id === currentUserId)
+					? currentUserId
+					: selectable[0].id;
+			}
+			const currentRecipient = String(this.entry.splitUserId || '');
+			const hasValidRecipient = this.projectSplitOptions.some(member => member.id === currentRecipient)
+				&& currentRecipient !== this.entry.userId;
+			if (hasValidRecipient) {
+				this.entry.splitUserId = currentRecipient;
+				return;
+			}
+			const ownerId = String(this.selectedProject?.owner_user_id || this.selectedProject?.user_id || '');
+			const ownerCandidate = ownerId && ownerId !== this.entry.userId
+				? selectable.find(member => member.id === ownerId)
+				: null;
+			const firstOther = ownerCandidate || selectable.find(member => member.id !== this.entry.userId) || null;
+			this.entry.splitUserId = firstOther ? firstOther.id : null;
 		},
 		syncSplitUserWithProjectMembers(members) {
 			if (this.entry.splitMode !== 'single_user') {
@@ -1654,11 +1909,12 @@ export default {
 			this.entry.splitUserId = fallbackUserId;
 		},
 		entrySplitModeForSave() {
-			if (this.isReleasedPersonal) return 'single_user';
+			if (this.isReleasedPersonal || this.isTransfer) return 'single_user';
 			return this.entry.projectId ? (this.entry.splitMode || 'project_shares') : 'project_shares';
 		},
 		entrySplitUserIdForSave() {
 			if (this.isReleasedPersonal) return this.internalEditingEntry.user_id;
+			if (this.isTransfer) return this.entry.splitUserId || null;
 			if (this.entrySplitModeForSave() !== 'single_user') {
 				return null;
 			}
@@ -1829,6 +2085,7 @@ export default {
 			this.entry.categoryName = '';
 			this.entry.paymentPartnerId = null;
 			this.entry.paymentPartnerName = '';
+			this.showAmountCalculatorBar = false;
 			this.closeLookup();
 		},
 		selectedGlobalLookupNames() {
@@ -1935,7 +2192,7 @@ export default {
 			}) || null;
 		},
 		async maybeSuggestCategory() {
-			if (this.categorySelectionSource === 'manual' || this.categorySelectionSource === 'preset') {
+			if (this.isTransfer || this.categorySelectionSource === 'manual' || this.categorySelectionSource === 'preset') {
 				return;
 			}
 
@@ -2006,6 +2263,9 @@ export default {
 			this.closeTypeMenu(false);
 			this.isOpen = true;
 			this.pendingInitialFocus = true;
+			this.amountInputFocused = false;
+			this.showAmountCalculatorBar = false;
+			this.clearActiveCalculatorKey?.();
 			this.closedByHistory = false;
 			this.pushModalHistory();
 			this.isFutureContext = isFutureContext;
@@ -2013,7 +2273,7 @@ export default {
 			this.preferAreaDropdown = !!preferAreaDropdown;
 			this.originalProjectId = entryToEdit?.project_id || null;
 			this.resetAttachments();
-			const resolvedDefaultType = defaultType === 'income' ? 'income' : 'expense';
+			const resolvedDefaultType = defaultType === 'income' ? 'income' : (defaultType === 'transfer' ? 'transfer' : 'expense');
 			this.newEntryDefaultType = resolvedDefaultType;
 			this.entryFormBaseline = '';
 
@@ -2154,6 +2414,10 @@ export default {
 				// The saved or deleted payment changes the lookup rankings for the next entry.
 				await this.fetchDataLists(this.entry.projectId);
 				this.syncLookupNamesFromIds(sourceEntry);
+				await this.ensureProjectMembers(this.entry.projectId);
+				if (this.isTransfer && !this.isEditing && !this.isSelectedAreaShared) {
+					this.setEntryType('expense');
+				}
 				this.syncEntryUserWithProject(this.entry.userId);
 				this.isInitializingEntry = false;
 				this.markEntryClean();
@@ -2171,6 +2435,9 @@ export default {
 				this.categorySelectionSource = 'preset';
 			}
 			await this.ensureProjectMembers(this.entry.projectId);
+			if (this.isTransfer && !this.isEditing && !this.isSelectedAreaShared) {
+				this.setEntryType('expense');
+			}
 			this.syncEntryUserWithProject(this.entry.userId);
 			if (entryToEdit) {
 				await this.fetchAttachments(entryToEdit.id);
@@ -2210,6 +2477,9 @@ export default {
 			this.closeTypeMenu(false);
 			this.closeLookup();
 			this.clearMobileFocusTimer();
+			this.amountInputFocused = false;
+			this.showAmountCalculatorBar = false;
+			this.clearActiveCalculatorKey?.();
 			this.entryFormBaseline = '';
 			this.emitSidebarMode();
 			if (wasOpen) {
@@ -2224,6 +2494,9 @@ export default {
 			this.isDuplicateMode = false;
 			this.showAttachmentList = false;
 			this.mobileFormFieldFocused = false;
+			this.amountInputFocused = false;
+			this.showAmountCalculatorBar = false;
+			this.clearActiveCalculatorKey?.();
 			this.resetAttachments();
 			const restoreFocus = this.restoreSidebarFocus;
 			this.restoreSidebarFocus = null;
@@ -2503,9 +2776,17 @@ export default {
 			try {
 				await this.ensureProjectMembers(this.entry.projectId);
 				this.syncEntryUserWithProject(this.entry.userId);
+				if (this.isTransfer && !this.isEditing && !this.isSelectedAreaShared) {
+					throw new Error('Internal payments are only available in shared areas.');
+				}
+				if (this.transferParticipantsError) {
+					this.formError = this.transferParticipantsError;
+					this.loading = false;
+					return;
+				}
 
-				let categoryId = normalizedPositiveId(this.entry.categoryId);
-				const rawCatName = this.entry.categoryName || '';
+				let categoryId = this.isTransfer ? null : normalizedPositiveId(this.entry.categoryId);
+				const rawCatName = this.isTransfer ? '' : (this.entry.categoryName || '');
 				if (typeof rawCatName === 'string' && rawCatName.trim() !== '') {
 					const cName = rawCatName.trim();
 					let cat = categoryId !== null
@@ -2537,8 +2818,8 @@ export default {
 					categoryId = null;
 				}
 
-				let paymentPartnerId = normalizedPositiveId(this.entry.paymentPartnerId);
-				const rawPaymentPartnerName = this.entry.paymentPartnerName || '';
+				let paymentPartnerId = this.isTransfer ? null : normalizedPositiveId(this.entry.paymentPartnerId);
+				const rawPaymentPartnerName = this.isTransfer ? '' : (this.entry.paymentPartnerName || '');
 				if (paymentPartnerId === null && typeof rawPaymentPartnerName === 'string' && rawPaymentPartnerName.trim() !== '') {
 					const pName = rawPaymentPartnerName.trim();
 					const pay = this.filteredPaymentPartners.find(p => p && p.name && String(p.name).toLowerCase() === String(pName).toLowerCase());
@@ -2565,12 +2846,13 @@ export default {
 				}
 
 				const isExpense = this.entry.type === 'expense';
+				const isTransfer = this.entry.type === 'transfer';
 				const payload = {
 					type: this.entry.type,
 					amount: this.$parseAmount(this.entry.amountDisplay),
 					description: this.entry.description,
-					paymentPartnerId: paymentPartnerId,
-					categoryId: categoryId,
+					paymentPartnerId: isTransfer ? null : paymentPartnerId,
+					categoryId: isTransfer ? null : categoryId,
 					projectId: this.entry.projectId,
 					userId: this.entryUserIdForSave(),
 					splitMode: this.entrySplitModeForSave(),
@@ -2594,13 +2876,13 @@ export default {
 						d.setHours(6, 0, 0, 0);
 						return Math.floor(d.getTime() / 1000);
 					})() : null,
-					isSubscription: isExpense && this.entry.isSubscription,
-					isFixedCost: isExpense && this.entry.isFixedCost,
-					isChildRelated: this.entry.isChildRelated,
-					isImportant: this.entry.isImportant,
-					needsReview: this.entry.needsReview,
-					isTaxRelevant: this.entry.isTaxRelevant,
-					isInsurance: this.entry.isInsurance,
+					isSubscription: !isTransfer && isExpense && this.entry.isSubscription,
+					isFixedCost: !isTransfer && isExpense && this.entry.isFixedCost,
+					isChildRelated: !isTransfer && this.entry.isChildRelated,
+					isImportant: !isTransfer && this.entry.isImportant,
+					needsReview: !isTransfer && this.entry.needsReview,
+					isTaxRelevant: !isTransfer && this.entry.isTaxRelevant,
+					isInsurance: !isTransfer && this.entry.isInsurance,
 					...(this.$enableReminders === false ? {} : {
 					reminderDate: this.entry.hasReminder && this.entry.reminderDate ? (() => {
 						const rd = new Date(this.entry.reminderDate);
@@ -2716,50 +2998,19 @@ export default {
 		},
 		evaluateAmount() {
 			if (!this.entry.amountDisplay) return;
-			let str = String(this.entry.amountDisplay).replace(/\s+/g, '');
-			
-			// Allow only digits, dots, and basic math operators
-			if (/^[0-9.,+\-*/()]+$/.test(str)) {
-				try {
-					str = str.replace(/[.,]?[0-9][0-9.,]*/g, token => String(this.$parseAmount(token)));
-					// Safe math parser without eval/new Function due to Nextcloud CSP
-					const tokens = str.match(/([0-9.]+)|([-+*/])/g);
-					if (tokens) {
-						let next = [];
-						for (let i = 0; i < tokens.length; i++) {
-							if (tokens[i] === '*' || tokens[i] === '/') {
-								let prev = parseFloat(next.pop());
-								let op = tokens[i];
-								let val = parseFloat(tokens[++i]);
-								next.push(op === '*' ? prev * val : prev / val);
-							} else {
-								next.push(tokens[i]);
-							}
-						}
-						let result = parseFloat(next[0]);
-						for (let i = 1; i < next.length; i+=2) {
-							let op = next[i];
-							let val = parseFloat(next[i+1]);
-							if (op === '+') result += val;
-							else if (op === '-') result -= val;
-						}
-
-						if (result !== null && !isNaN(result) && isFinite(result)) {
-							this.entry.amountDisplay = this.$formatInputAmount(result);
-							return;
-						}
-					}
-				} catch (e) {
-					console.error('Math parser error', e);
-				}
+			const result = evaluateAmountExpression(this.entry.amountDisplay, this.$parseAmount, { allowTrailingOperators: true });
+			if (result !== null) {
+				this.entry.amountDisplay = this.$formatInputAmount(result);
+				return;
 			}
-			
+
 			// Fallback
-			const parsed = this.$parseAmount(str);
+			const parsed = this.$parseAmount(this.entry.amountDisplay);
 			this.entry.amountDisplay = parsed ? this.$formatInputAmount(parsed) : '';
 		},
 		sanitizeAmountInput() {
 			if (!this.entry.amountDisplay) {
+				this.showAmountCalculatorBar = false;
 				return;
 			}
 			const sanitized = String(this.entry.amountDisplay)
@@ -2768,6 +3019,81 @@ export default {
 			if (sanitized !== this.entry.amountDisplay) {
 				this.entry.amountDisplay = sanitized;
 			}
+			if (!this.entry.amountDisplay) {
+				this.showAmountCalculatorBar = false;
+			}
+		},
+		updateMobileCalculatorViewport(media) {
+			this.isMobileCalculatorViewport = !!media?.matches;
+			if (!this.isMobileCalculatorViewport) {
+				this.showAmountCalculatorBar = false;
+			}
+		},
+		handleAmountFocus() {
+			this.amountInputFocused = true;
+		},
+		handleAmountBlur() {
+			this.amountInputFocused = false;
+			this.showAmountCalculatorBar = false;
+			this.clearActiveCalculatorKey();
+			this.evaluateAmount();
+		},
+		clearActiveCalculatorKey() {
+			if (this.activeCalculatorKeyTimer) {
+				window.clearTimeout(this.activeCalculatorKeyTimer);
+				this.activeCalculatorKeyTimer = null;
+			}
+			this.activeCalculatorKey = null;
+		},
+		flashCalculatorKey(operator) {
+			this.clearActiveCalculatorKey();
+			this.activeCalculatorKey = operator;
+			if (typeof window !== 'undefined') {
+				this.activeCalculatorKeyTimer = window.setTimeout(() => {
+					this.activeCalculatorKey = null;
+					this.activeCalculatorKeyTimer = null;
+				}, 160);
+			}
+		},
+		toggleAmountCalculatorBar() {
+			if (!this.showMobileCalculatorToggle) {
+				return;
+			}
+			this.showAmountCalculatorBar = !this.showAmountCalculatorBar;
+			this.focusAmountInput();
+		},
+		handleAmountCalculatorAction(operator) {
+			this.flashCalculatorKey(operator);
+			if (operator === '=') {
+				this.evaluateAmount();
+				this.$nextTick(() => {
+					const input = this.$refs.amountInput;
+					if (!input) {
+						return;
+					}
+					input.focus({ preventScroll: true });
+					const length = String(this.entry.amountDisplay || '').length;
+					input.setSelectionRange?.(length, length);
+				});
+				return;
+			}
+
+			const input = this.$refs.amountInput;
+			const next = insertAmountOperator(
+				this.entry.amountDisplay,
+				operator,
+				input?.selectionStart,
+				input?.selectionEnd
+			);
+			this.entry.amountDisplay = next.value;
+			this.$nextTick(() => {
+				const target = this.$refs.amountInput;
+				if (!target) {
+					return;
+				}
+				target.focus({ preventScroll: true });
+				target.setSelectionRange?.(next.cursor, next.cursor);
+			});
 		}
 	}
 }
@@ -2798,6 +3124,7 @@ export default {
 @media (prefers-reduced-motion: reduce) {
 	.entry-sidebar.slide-right-enter-active,
 	.entry-sidebar.slide-right-leave-active { transition: none !important; }
+	.amount-calculator-chevron { transition: none; }
 }
 
 @media only screen and (min-width: 513px) {
@@ -3128,7 +3455,8 @@ button.area-choice:focus-visible {
 .entry-area-split-option > :last-child { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
 
 .project-assignment-row.has-project-payer,
-.project-assignment-row.has-split-mode {
+.project-assignment-row.has-split-mode,
+.project-assignment-row.has-transfer-recipient {
 	grid-template-columns: minmax(0, 1fr);
 }
 
@@ -3314,6 +3642,125 @@ button.area-choice:focus-visible {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	pointer-events: none;
+}
+
+.amount-label-row {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: calc(var(--default-grid-baseline, 4px) * 2);
+	min-width: 0;
+}
+
+.amount-label-row > label {
+	margin-block: 0 var(--default-grid-baseline, 4px);
+	font-size: var(--font-size, 15px);
+	font-weight: var(--font-weight-element, 500);
+	line-height: 1.5;
+	color: var(--color-main-text);
+}
+
+.amount-expression-preview {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--cobudget-font-compact, 13px);
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--cobudget-info-text);
+}
+
+.amount-calculator-toggle {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0;
+	width: auto;
+	min-width: 0 !important;
+	height: 32px;
+	min-height: 0 !important;
+	margin: 0 0 0 6px !important;
+	padding: 0 4px !important;
+	border: none !important;
+	border-radius: var(--border-radius, 6px);
+	background: transparent !important;
+	box-shadow: none !important;
+	color: var(--cobudget-text, var(--color-main-text));
+	cursor: pointer;
+	touch-action: manipulation;
+	transition: color var(--cobudget-hover-duration) linear;
+}
+
+.amount-calculator-toggle.is-active {
+	background: transparent !important;
+	color: var(--cobudget-text, var(--color-main-text));
+}
+
+.amount-calculator-icon {
+	display: block;
+	flex: 0 0 auto;
+}
+
+.amount-calculator-chevron {
+	display: inline-flex;
+	margin-inline-start: 1px;
+	transition: transform var(--cobudget-hover-duration) ease;
+}
+
+.amount-calculator-chevron.disclosure-open {
+	transform: rotate(180deg);
+}
+
+.amount-calculator-bar {
+	grid-column: 1 / -1;
+	display: grid;
+	grid-template-columns: repeat(5, minmax(0, var(--cobudget-mobile-touch-size, 44px)));
+	justify-content: end;
+	gap: calc(var(--default-grid-baseline, 4px) * 2);
+	margin-top: calc(0px - var(--default-grid-baseline, 4px) * 2);
+}
+
+.amount-calculator-key {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 100% !important;
+	min-width: 0 !important;
+	height: var(--cobudget-mobile-touch-size, 44px) !important;
+	min-height: var(--cobudget-mobile-touch-size, 44px) !important;
+	margin: 0 !important;
+	padding: 0 !important;
+	border: none !important;
+	border-radius: var(--border-radius-element, 8px);
+	background: var(--cobudget-surface) !important;
+	color: var(--cobudget-text, var(--color-main-text)) !important;
+	box-shadow: inset 0 0 0 1px var(--color-border-maxcontrast);
+	cursor: pointer;
+	touch-action: manipulation;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.amount-calculator-key :deep(.material-design-icon),
+.amount-calculator-toggle :deep(.material-design-icon) {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	line-height: 0;
+}
+
+.amount-calculator-key :deep(.material-design-icon__svg),
+.amount-calculator-toggle :deep(.material-design-icon__svg) {
+	display: block;
+}
+
+.amount-calculator-key:active,
+.amount-calculator-key.is-pressed {
+	background: var(--cobudget-surface) !important;
+	box-shadow: inset 0 0 0 var(--border-width-input-focused, 2px) var(--cobudget-text, var(--color-main-text)) !important;
 }
 
 .amount-col label {
@@ -3557,7 +4004,8 @@ button.area-choice:focus-visible {
 
 	.project-assignment-row,
 	.project-assignment-row.has-project-payer,
-	.project-assignment-row.has-split-mode {
+	.project-assignment-row.has-split-mode,
+	.project-assignment-row.has-transfer-recipient {
 		grid-template-columns: 1fr;
 	}
 

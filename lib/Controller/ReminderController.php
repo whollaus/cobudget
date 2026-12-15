@@ -95,7 +95,7 @@ class ReminderController extends Controller {
 
 	private function refresh(string $uid, ?array $row = null): void {
 		$this->calendar->syncUser($uid);
-		if ($row && $row['entry_id'])$this->changes->publishForEntry(['user_id' => $uid, 'entry_kind' => $row['entry_kind'], 'project_id' => $row['project_id']], ['entries']);
+		if ($row && $row['entry_id'] && empty($row['entry_settled']))$this->changes->publishForEntry(['user_id' => $uid, 'entry_kind' => $row['entry_kind'], 'project_id' => $row['project_id']], ['entries']);
 		else $this->changes->publishForUsers([$uid], ['reminders']);
 	}
 

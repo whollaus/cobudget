@@ -387,9 +387,12 @@ final class ApiV1ReportsService {
 		$entryCount = 0;
 
 		foreach ($rows as $row) {
+			$type = (string)($row['type'] ?? 'expense');
+			if ($type !== 'income' && $type !== 'expense') {
+				continue;
+			}
 			$entryCount++;
 			$amount = max(0, (int)($row['amount_cents'] ?? 0));
-			$type = (string)($row['type'] ?? 'expense');
 			if ($type === 'income') {
 				$incomeCents += $amount;
 			} else {

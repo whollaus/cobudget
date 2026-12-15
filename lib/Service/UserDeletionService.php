@@ -147,6 +147,9 @@ class UserDeletionService {
 			['cobudget_budget_goals', 'user_id'],
 			['cobudget_budget_snapshots', 'user_id'],
 			['cobudget_api_tokens', 'user_id'],
+			['cobudget_reminders', 'user_id'],
+			['cobudget_import_rules', 'user_id'],
+			['cobudget_import_files', 'user_id'],
 		] as [$table, $column]) {
 			if ($this->rowExistsByStringColumn($table, $column, $userId)) {
 				return true;

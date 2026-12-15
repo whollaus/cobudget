@@ -263,7 +263,7 @@ const nextcloudPicker = { folder: '/Dokumente', error: null }
 const nextcloudUser = { uid: 'ada' }
 const comparisonHelpers = await import(moduleUrl(source('src/services/reportComparisons.js')))
 const { filterChipIcon } = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(fs.readFileSync(new URL('../src/services/filterChipIcons.js', import.meta.url), 'utf8').replace("'@mdi/js'", JSON.stringify(new URL('../node_modules/@mdi/js/mdi.js', import.meta.url).href)))}`)
-const bindings = { filterChipIcon, CalendarOutlineIcon: slotComponent('span'), ShapeOutlineIcon: slotComponent('span'), AccountOutlineIcon: slotComponent('span'), FolderIcon: slotComponent('span'), TagOutlineIcon: slotComponent('span'), PoundIcon: slotComponent('span'), BellOutlineIcon: slotComponent('span'), PaperclipIcon: slotComponent('span'), CashIcon: slotComponent('span'), CalendarClockOutlineIcon: slotComponent('span'),  CalendarIcon: slotComponent('span'), ReportPeriodPicker: {}, PlusIcon: slotComponent('span'), MinusIcon: slotComponent('span'), useId: Vue.useId, ...routes,
+const bindings = { filterChipIcon, CalendarOutlineIcon: slotComponent('span'), ShapeOutlineIcon: slotComponent('span'), AccountOutlineIcon: slotComponent('span'), FolderIcon: slotComponent('span'), TagOutlineIcon: slotComponent('span'), PoundIcon: slotComponent('span'), BellOutlineIcon: slotComponent('span'), PaperclipIcon: slotComponent('span'), CashIcon: slotComponent('span'), CalendarClockOutlineIcon: slotComponent('span'),  CalendarIcon: slotComponent('span'), ReportPeriodPicker: {}, PlusIcon: slotComponent('span'), MinusIcon: slotComponent('span'), SwapHorizontalIcon: slotComponent('span'), useId: Vue.useId, ...routes,
 	...exportHelpers,
 	...forecastHelpers,
 	...comparisonHelpers,
@@ -745,7 +745,7 @@ Object.assign(bindings, await import(moduleUrl(source('src/utils/paymentColumnWi
  texts: {entry:{tableDate:()=> 'tableDate'}}, getAppLanguage:()=> 'de',
  formatMoney: (value,currency='EUR',options={})=>new Intl.NumberFormat('de-AT',{style:'currency',currency,...options}).format(value),
  formatSignedMoney:(value,currency='EUR')=>new Intl.NumberFormat('de-AT',{style:'currency',currency,signDisplay:'always'}).format(value),
- NcAvatar:slotComponent('span'), MemberIdentity:slotComponent('span'), MenuUpIcon:slotComponent('span'), MenuDownIcon:slotComponent('span'), HistoryIcon:slotComponent('span'), PencilIcon:slotComponent('span'), PlusIcon:slotComponent('span'), DeleteOutlineIcon:slotComponent('span'), AccountMultipleCheckIcon:slotComponent('span'), AccountMultipleIcon:slotComponent('span'), BellRingIcon:slotComponent('span'), CheckCircleOutlineIcon:slotComponent('span'), PaperclipIcon:slotComponent('span'), SyncIcon:slotComponent('span'),
+ NcAvatar:slotComponent('span'), MemberIdentity:slotComponent('span'), MenuUpIcon:slotComponent('span'), MenuDownIcon:slotComponent('span'), HistoryIcon:slotComponent('span'), PencilIcon:slotComponent('span'), PlusIcon:slotComponent('span'), SwapHorizontalIcon:slotComponent('span'), DeleteOutlineIcon:slotComponent('span'), AccountMultipleCheckIcon:slotComponent('span'), AccountMultipleIcon:slotComponent('span'), BellRingIcon:slotComponent('span'), CheckCircleOutlineIcon:slotComponent('span'), PaperclipIcon:slotComponent('span'), SyncIcon:slotComponent('span'),
 })
 bindings.PaymentLabelList=component('src/components/PaymentLabelList.vue')
 bindings.EntryDescriptionCell=component('src/components/EntryDescriptionCell.vue')
@@ -3641,6 +3641,8 @@ console.log('Nested Report details passed: exact intersections, identity-only li
  assert.equal(downloads.filenameFromDisposition('attachment; filename="cobudget-zahlungen-20261106-180000.csv"', 'fallback.csv'), 'cobudget-zahlungen-20261106-180000.csv')
  const tsv = downloads.csvToClipboardText('\uFEFFID;Beschreibung;Betrag\r\n1;"Miete; ""Nov""";12.34\r\n2;"Zeile 1\nZeile 2\tTab";56.78\r\n')
  assert.equal(tsv, 'ID\tBeschreibung\tBetrag\r\n1\t"Miete; ""Nov"""\t12.34\r\n2\t"Zeile 1\nZeile 2\tTab"\t56.78\r\n', 'Clipboard conversion strips BOM, converts semicolons to tabs and preserves embedded newlines/tabs/quotes')
+ const escapedQuoteTsv = downloads.csvToClipboardText('\uFEFFID;Beschreibung;Betrag\r\n1;"note\\"";=1+1;x";-12.34\r\n')
+ assert.equal(escapedQuoteTsv, 'ID\tBeschreibung\tBetrag\r\n1\t"note\\"";=1+1;x"\t-12.34\r\n', 'Clipboard conversion keeps RFC-4180 backslash-quote payloads inside one cell and preserves negative numbers')
  let lazyCalls = 0
  const beforeFiles = savedFiles.length
  await bindings.saveReportExport('fallback.csv', async () => {

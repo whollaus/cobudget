@@ -99,6 +99,7 @@ export default {
 			})
 			if (this.filters.type === 'income') add('type', this.$texts.filters.onlyIncome(), { type: 'all' })
 			if (this.filters.type === 'expense') add('type', this.$texts.filters.onlyExpense(), { type: 'all' })
+			if (this.filters.type === 'transfer') add('type', this.$texts.filters.onlyInternalPayments(), { type: 'all' })
 			if (this.filters.search) add('search', this.filters.search, { search: '' })
 			const catalogs = { categoryId: this.categories, projectId: this.projects, paymentPartnerId: this.paymentPartners, hashtagId: this.hashtags }
 			for (const key of Object.keys(dimensions)) {

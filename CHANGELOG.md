@@ -2,6 +2,21 @@
 
 All notable changes to CoBudget are documented in this file.
 
+## [1.3.6] - 2026-12-15
+
+- Record repayments between members as **Internal payment** in a shared area. The area shows the sender and recipient and includes the payment in balances, settlements and CSV exports. Personal income, expenses and reports stay unchanged.
+- Set member percentages to two decimal places. For equal splits such as thirds, CoBudget rotates the extra hundredth of a percentage point and distributes leftover cents across payments.
+- Use the calculator beside the amount field on phones and tablets to add, subtract, multiply or divide while entering a payment.
+- Pause recurring payments in archived areas and stop affected series when a member leaves. Recurring payments in active areas continue after settlement.
+- Keep shared reminder titles and dates fixed after settlement, including during calendar sync. Members can still add personal notes, complete or dismiss existing reminders.
+- Schedule folder imports across accounts in turn and limit each account to 50 rules. One account’s invalid backup schedule no longer interrupts other users’ backups.
+- Validate backup settings before restoring data, protect personal resets during concurrent operations and download unsupported receipt formats as attachments.
+
+## [1.3.5] - 2026-12-15
+
+- Support two-decimal-place (`0.01%`) area member splits and rotate equal non-divisible remainder percentages and cents across payments.
+- Add **Internal payment** (`From` → `To`) for shared areas with two or more active members, adjusting only area member balances and settlement snapshots without creating personal expenses, income, or report totals, while supporting descriptions, receipts, reminders, recurring/planned payments, area type filters, and CSV export.
+
 ## [1.3.4] - 2026-12-01
 
 - Restore missing CoBudget background jobs when Nextcloud starts its scheduler. Due repetitions are booked by the scheduler, including after a job registration was lost during deployment.

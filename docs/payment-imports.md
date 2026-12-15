@@ -63,6 +63,9 @@ After an interruption, preview the same data again for the same destination. The
 
 ## Automatic folder import
 
+Each account can create up to 50 folder import rules across all workspaces.
+Paused rules and rules in archived areas count toward the limit.
+
 1. Open **Settings → Import and API → Automatic imports**. Choose a Nextcloud Files folder on the row for your destination. Settings prepares `CoBudget/Import` as a starting point. Use a separate folder for each destination. A paused import keeps its folder reserved.
 2. Choose an interval (every 5 or 15 minutes, hourly or daily), set notifications (off, errors only or after every import), then enable **Active**. Once an import is active, you can select Nextcloud, email or personal Talk under **Settings → Reminders and notifications**, depending on server availability.
 3. Place complete `.json` files directly in the chosen folder. Nextcloud background jobs check it at the configured interval. To check it immediately, select the play button next to **Active**. Large batches can span several runs.

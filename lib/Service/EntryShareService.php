@@ -26,13 +26,13 @@ final class EntryShareService {
 			$this->adjustRoundingBalances($projectId, $oldShareRows, -1);
 		}
 		$this->deleteShareRows($entryId);
-		if ($projectId <= 0 || (string)($entry['entry_kind'] ?? 'personal') !== 'shared') {
+		if ($projectId <= 0 || (string)($entry['entry_kind'] ?? 'personal') !== 'shared' || (string)($entry['type'] ?? '') === 'transfer') {
 			return;
 		}
 
 		$roundingBucket = $this->roundingBucket((string)($entry['type'] ?? 'expense'));
 		$allocationState = $this->projectMemberAllocationState($projectId, $roundingBucket);
-		$allocations = EntryShareCalculator::calculate(
+		$allocations = EntryShareCalculator::calculateWithResiduals(
 			$this->amountCents($entry),
 			(string)($entry['split_mode'] ?? 'project_shares'),
 			isset($entry['split_user_id']) ? (string)$entry['split_user_id'] : null,
@@ -43,8 +43,7 @@ final class EntryShareService {
 
 		$newShareRows = [];
 		foreach ($allocations as $userId => $allocation) {
-			$roundingResidualUnits = ($this->amountCents($entry) * $allocation['share_basis_points'])
-				- ($allocation['amount_cents'] * 10000);
+			$roundingResidualUnits = (int)$allocation['rounding_residual_units'];
 			$qb = $this->db->getQueryBuilder();
 			$qb->insert('cobudget_entry_shares')
 				->values([

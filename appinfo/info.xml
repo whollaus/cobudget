@@ -9,13 +9,13 @@
 	<summary lang="es">Presupuesto personal y gastos compartidos en Nextcloud</summary>
 	<description lang="en"><![CDATA[CoBudget combines a personal household budget with shared areas in Nextcloud. You record income and expenses and, for shared payments, specify who paid and how the amount is divided. Your personal overview includes your share; the shared area shows the full payment and what members owe each other.
 
-The web app is designed for smartphones and tablets too. You can record payments directly from your mobile device while on the go.
+On phones and tablets, use the calculator beside the amount field to add up a payment as you enter it.
 
 CoBudget does not connect to bank accounts. Its reports are based on the payments you record.
 
 - Track income and expenses with two-level categories and payment partners, labels and tags. Selected labels prioritize matching categories and payment partners.
 - Plan recurring payments and budget goals; explore reports, comparisons and forecasts
-- Share a household, trip or small-group area: record who paid, choose the split and settle outstanding balances
+- Split costs by percentage to two decimal places. Record repayments between members as internal payments so they only affect the balances in the shared area.
 - Keep receipts in Nextcloud Files and manage independent or payment-linked reminders
 - Choose Nextcloud notifications, a private Talk chat or optional email for supported events; synchronize reminders with a calendar
 - Optionally import payment files manually or automatically from a Nextcloud folder
@@ -29,13 +29,13 @@ Available in English, German, French and Spanish. Back up receipt files separate
 CoBudget requires Nextcloud 34 or newer.]]></description>
 	<description lang="de"><![CDATA[CoBudget verbindet ein persönliches Haushaltsbuch mit gemeinsamen Bereichen in Nextcloud. Du erfasst Einnahmen und Ausgaben und legst bei gemeinsamen Zahlungen fest, wer bezahlt hat und wie der Betrag aufgeteilt wird. Deine persönliche Übersicht berücksichtigt deinen Anteil; der gemeinsame Bereich zeigt die gesamte Zahlung und wer wem noch etwas schuldet.
 
-Die Web-App ist auch für Smartphones und Tablets ausgelegt. So kannst du Zahlungen direkt unterwegs erfassen.
+Auf dem Smartphone oder Tablet kannst du mit dem Rechner neben dem Betragsfeld einzelne Posten direkt bei der Eingabe zusammenzählen.
 
 CoBudget hat keine Anbindung an Bankkonten. Die Auswertungen beruhen auf den Zahlungen, die du erfasst.
 
 - Einnahmen und Ausgaben mit zweistufigen Kategorien und Zahlungspartnern, Labels und Tags erfassen. Ausgewählte Labels zeigen passende Kategorien und Zahlungspartner zuerst.
 - Wiederkehrende Zahlungen und Budgetziele planen; Auswertungen, Vergleiche und Prognosen nutzen
-- Bereiche für Haushalt, Reise oder kleine Gruppen teilen: festhalten, wer bezahlt hat, Anteile wählen und offene Salden abrechnen
+- Prozentanteile auf zwei Nachkommastellen festlegen. Rückzahlungen zwischen Mitgliedern als interne Zahlungen erfassen, die nur die Salden im gemeinsamen Bereich ändern.
 - Belege in Nextcloud Files ablegen und eigene oder zahlungsbezogene Erinnerungen verwalten
 - Nextcloud, privaten Talk-Chat oder optionale E-Mails je unterstütztem Ereignis wählen; Erinnerungen mit einem Kalender synchronisieren
 - Optional Zahlungsdateien manuell oder automatisch aus einem Nextcloud-Ordner importieren
@@ -49,13 +49,13 @@ Verfügbar auf Deutsch, Englisch, Französisch und Spanisch. Sichere Belegdateie
 CoBudget setzt Nextcloud 34 oder neuer voraus.]]></description>
 	<description lang="fr"><![CDATA[CoBudget réunit un budget personnel et des espaces partagés dans Nextcloud. Vous enregistrez vos revenus et dépenses et, pour les paiements partagés, indiquez qui a payé et comment répartir le montant. Votre vue personnelle tient compte de votre part ; l’espace partagé affiche le paiement complet et les sommes dues entre membres.
 
-L’application web est également adaptée aux smartphones et aux tablettes. Vous pouvez ainsi enregistrer vos paiements lors de vos déplacements.
+Sur téléphone ou tablette, utilisez la calculatrice à côté du champ du montant pour additionner les postes lors de la saisie.
 
 CoBudget ne se connecte pas aux comptes bancaires. Les rapports reposent sur les paiements que vous enregistrez.
 
 - Suivez revenus et dépenses avec catégories et partenaires de paiement sur deux niveaux, libellés et tags. Les libellés sélectionnés placent les catégories et partenaires de paiement correspondants en tête des suggestions.
 - Planifiez paiements récurrents et objectifs budgétaires ; consultez rapports, comparaisons et prévisions
-- Partagez un espace pour le foyer, un voyage ou un petit groupe : indiquez qui a payé, répartissez les frais et soldez les comptes
+- Répartissez les frais avec des pourcentages à deux décimales. Enregistrez les remboursements entre membres comme paiements internes pour ajuster uniquement les soldes de l’espace partagé.
 - Conservez les justificatifs dans Nextcloud Files et gérez des rappels autonomes ou liés à un paiement
 - Choisissez Nextcloud, une conversation Talk privée ou l’e-mail facultatif selon l’événement ; synchronisez les rappels avec un calendrier
 - En option, importez des fichiers de paiements manuellement ou automatiquement depuis un dossier Nextcloud
@@ -69,13 +69,13 @@ Disponible en anglais, allemand, français et espagnol. Sauvegardez les justific
 CoBudget nécessite Nextcloud 34 ou une version ultérieure.]]></description>
 	<description lang="es"><![CDATA[CoBudget combina un presupuesto personal con áreas compartidas en Nextcloud. Registras ingresos y gastos y, para los pagos compartidos, indicas quién pagó y cómo se reparte el importe. Tu vista personal incluye tu parte; el área compartida muestra el pago completo y cuánto se deben los miembros entre sí.
 
-La aplicación web también está adaptada a móviles y tabletas. Así puedes registrar pagos directamente cuando estás fuera de casa.
+En móviles y tabletas, usa la calculadora situada junto al campo del importe para sumar los conceptos al registrar un pago.
 
 CoBudget no se conecta a cuentas bancarias. Los informes se basan en los pagos que registras.
 
 - Registra ingresos y gastos con categorías y destinatarios de pagos de dos niveles, etiquetas y tags. Las etiquetas seleccionadas dan prioridad a las categorías y los destinatarios de pago correspondientes.
 - Planifica pagos recurrentes y objetivos de presupuesto; consulta informes, comparaciones y previsiones
-- Comparte áreas para el hogar, viajes o grupos pequeños: indica quién pagó, elige el reparto y liquida saldos pendientes
+- Reparte los gastos con porcentajes de dos decimales. Registra los reembolsos entre miembros como pagos internos para ajustar solo los saldos del área compartida.
 - Guarda justificantes en Nextcloud Files y gestiona recordatorios independientes o vinculados a pagos
 - Elige Nextcloud, un chat privado de Talk o correo opcional según el evento; sincroniza recordatorios con un calendario
 - Opcionalmente, importa archivos de pagos manual o automáticamente desde una carpeta de Nextcloud
@@ -87,7 +87,7 @@ CoBudget no se conecta a cuentas bancarias. Los informes se basan en los pagos q
 Disponible en inglés, alemán, francés y español. Guarda los justificantes por separado en Nextcloud Files. Si restauras una copia antigua o mueves un justificante, puede que debas adjuntar el archivo de nuevo.
 
 CoBudget requiere Nextcloud 34 o posterior.]]></description>
-	<version>1.3.4</version>
+	<version>1.3.6</version>
     <licence>AGPL-3.0-or-later</licence>
     <author homepage="https://hollaus-it.at/">Wolfgang Hollaus</author>
     <namespace>CoBudget</namespace>

@@ -41,31 +41,38 @@ class BackupJob extends TimedJob {
 		}
 		try {
 			$now = time();
-			$this->runFullBackup($now);
+			try {
+				$this->runFullBackup($now);
+			} catch (\Throwable $e) {
+				$this->logger->error('Failed to create automatic full CoBudget backup: ' . $e->getMessage(), ['app' => self::APP_ID]);
+			}
 
 			foreach ($this->scheduledUserIds() as $userId) {
-				$schedule = $this->backupService->getBackupSchedule($userId);
-				if ($schedule === 'none') {
-					continue;
-				}
-
-				$lastRun = (int)$this->config->getUserValue($userId, self::APP_ID, self::LAST_AUTO_BACKUP_KEY, '0');
-				if (!$this->isDue($schedule, $lastRun, $now)) {
-					continue;
-				}
-
-				$backupLock = $this->acquireUserBackupLock($userId, time());
-				if ($backupLock === null) {
-					continue;
-				}
-
+				$backupLock = null;
 				try {
+					$schedule = $this->backupService->getBackupSchedule($userId);
+					if ($schedule === 'none') {
+						continue;
+					}
+
+					$lastRun = (int)$this->config->getUserValue($userId, self::APP_ID, self::LAST_AUTO_BACKUP_KEY, '0');
+					if (!$this->isDue($schedule, $lastRun, $now)) {
+						continue;
+					}
+
+					$backupLock = $this->acquireUserBackupLock($userId, time());
+					if ($backupLock === null) {
+						continue;
+					}
+
 					$this->backupService->createBackup($userId);
 					$this->config->setUserValue($userId, self::APP_ID, self::LAST_AUTO_BACKUP_KEY, (string)time());
 				} catch (\Throwable $e) {
 					$this->logger->error('Failed to create automatic CoBudget backup for user ' . $userId . ': ' . $e->getMessage(), ['app' => self::APP_ID]);
 				} finally {
-					$this->releaseUserBackupLock($userId, $backupLock);
+					if ($backupLock !== null) {
+						$this->releaseUserBackupLock($userId, $backupLock);
+					}
 				}
 			}
 		} finally {

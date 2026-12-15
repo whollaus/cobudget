@@ -52,6 +52,9 @@ See [payments and shares in CoBudget](docs/concept.md) for an example.
 - Record income or expenses with date, amount, currency, category, payment partner,
   description, area and optional receipts. Enter a new category or partner in the
   lookup and create it when saving the payment.
+- On phones and tablets, enter the first amount, then tap the calculator
+  that appears beside it. For example, enter `12.50`, tap **+**, enter
+  `7.50` and tap **=** to use `20.00` as the payment amount.
 - Use Important, Review, Fixed costs, Children, Subscription, Tax relevant and
   Insurance labels, and `#tags` in descriptions. Enable only the labels you need.
 - Sort and filter payments, inspect period totals, export CSV (download, save in
@@ -83,6 +86,9 @@ See [payments and shares in CoBudget](docs/concept.md) for an example.
 ### Import payments from JSON
 
 Enable **Payment imports** under **Settings → Import and API** to use either import method. The [payment import guide](docs/payment-imports.md) covers the JSON format, manual bulk imports with a preview and automatic imports from Nextcloud folders. Open a filename in an automatic import result to inspect the delivery in Nextcloud Files.
+
+Each account can create up to 50 folder import rules across all workspaces.
+Rules in archived areas still count toward the limit.
 
 ## Reminders
 
@@ -138,6 +144,9 @@ Enable **Payment imports** under **Settings → Import and API** to use either i
   belong to the individual user. Deleting a personal reminder preserves the
   payment and other members' reminders. A newly scheduled payment reminder
   appears again. Removing the payment or membership removes its linked reminder.
+- After settlement, the shared reminder title and time stay fixed, including
+  during calendar sync. You can still add personal notes, complete or dismiss
+  a reminder that existed before settlement.
 - Private calendars synchronize reminder title, description and time in both directions.
   Independent edits merge automatically; conflicts offer a value choice per field.
   Deleting a calendar event archives only your reminder and suppresses recreation
@@ -192,9 +201,18 @@ See [Operating CoBudget](docs/operations.md) for cron diagnostics and Talk setup
 - Create shared areas, choose members and default percentages, select the payer
   and allocate a payment to members. Area lists use natural A–Z ordering;
   archived areas remain separate and retain their historical data.
-- Each shared payment stores its exact allocation snapshot. Default share changes
-  do not rewrite history. Indivisible cents are balanced cumulatively across
-  payments instead of always favoring the same person.
+- Set percentages to two decimal places. For an equal three-way split, the
+  extra 0.01 percentage point rotates between members. CoBudget balances
+  leftover cents across payments and preserves the original allocation of
+  each expense or income when you change the defaults.
+- Choose **Internal payment** in a shared area and select two different active
+  members under **From** and **To**. The payment adjusts their balances and
+  appears in the area list, CSV export and settlement. It creates no personal
+  payment and leaves income, expense and report totals unchanged. You can add
+  a receipt, reminder or repeat schedule. JSON imports and API v1 exclude
+  internal payments.
+- Archiving an area pauses its recurring payments. Removing a member stops
+  shared series where that member paid or was the sole recipient.
 - Each positive member share becomes a personal payment in that member's persisted
   Basis workspace. Shared totals and personal projections are never counted together
   on the same financial surface.

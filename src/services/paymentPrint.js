@@ -195,7 +195,7 @@ export function buildPaymentPrintGroups(entries = [], {
 			if (entry?.type === 'income') {
 				summaries[key].incomeCents += cents
 				summaries[key].balanceCents += cents
-			} else {
+			} else if (entry?.type === 'expense') {
 				summaries[key].expenseCents += cents
 				summaries[key].balanceCents -= cents
 			}
@@ -326,7 +326,7 @@ export function createPaymentsPrintDocument({
 		const cents = resolvePersonalAmountCents(entry, amountResolver)
 		if (entry?.type === 'income') {
 			totalIncomeCents += cents
-		} else {
+		} else if (entry?.type === 'expense') {
 			totalExpenseCents += cents
 		}
 	})
@@ -359,7 +359,7 @@ export function createPaymentsPrintDocument({
 	`).join('')
 
 	const summaryCards = []
-	if (showSummaryCards && !settlement) {
+	if (showSummaryCards && !settlement && typeFilter !== 'transfer') {
 		if (enableIncomes && typeFilter !== 'expense') {
 			summaryCards.push({
 				label: texts.dashboard?.incomes?.() || 'Einnahmen',
@@ -424,12 +424,28 @@ export function createPaymentsPrintDocument({
 			const incomeShareAmount = balance?.incomeShare !== undefined && balance?.incomeShare !== null
 				? Number(balance.incomeShare)
 				: Number(balance?.incomeShareCents || 0) / 100
-			const paidMeta = hasIncomeDetails
-				? `<div class="payment-print-meta">${escapeHtml(texts.areaDetail?.received?.() || 'Erhalten')}: ${escapeHtml(moneyFormatter(receivedAmount))}</div>`
-				: ''
-			const shareMeta = hasIncomeDetails
-				? `<div class="payment-print-meta">${escapeHtml(texts.areaDetail?.incomeShare?.() || 'Einnahmenanteil')}: ${escapeHtml(moneyFormatter(incomeShareAmount))}</div>`
-				: ''
+			const transferSentAmount = balance?.transferSent !== undefined && balance?.transferSent !== null
+				? Number(balance.transferSent)
+				: Number(balance?.transferSentCents || 0) / 100
+			const transferReceivedAmount = balance?.transferReceived !== undefined && balance?.transferReceived !== null
+				? Number(balance.transferReceived)
+				: Number(balance?.transferReceivedCents || 0) / 100
+			const paidMetaParts = []
+			if (hasIncomeDetails) {
+				paidMetaParts.push(`<div class="payment-print-meta">${escapeHtml(texts.areaDetail?.received?.() || 'Erhalten')}: ${escapeHtml(moneyFormatter(receivedAmount))}</div>`)
+			}
+			if (balance?.transferSentCents) {
+				paidMetaParts.push(`<div class="payment-print-meta">${escapeHtml(texts.areaDetail?.sentInternally?.() || 'Intern gesendet')}: ${escapeHtml(moneyFormatter(transferSentAmount))}</div>`)
+			}
+			const shareMetaParts = []
+			if (hasIncomeDetails) {
+				shareMetaParts.push(`<div class="payment-print-meta">${escapeHtml(texts.areaDetail?.incomeShare?.() || 'Einnahmenanteil')}: ${escapeHtml(moneyFormatter(incomeShareAmount))}</div>`)
+			}
+			if (balance?.transferReceivedCents) {
+				shareMetaParts.push(`<div class="payment-print-meta">${escapeHtml(texts.areaDetail?.receivedInternally?.() || 'Intern erhalten')}: ${escapeHtml(moneyFormatter(transferReceivedAmount))}</div>`)
+			}
+			const paidMeta = paidMetaParts.join('')
+			const shareMeta = shareMetaParts.join('')
 			const formattedBalance = `${balanceAmount > 0 ? '+' : ''}${moneyFormatter(balanceAmount)}`
 			return `
 				<tr class="settlement-balance-print-row">
@@ -558,12 +574,23 @@ export function createPaymentsPrintDocument({
 		const metaHtml = labelNotes.length
 			? `<div class="payment-print-meta">${escapeHtml(labelNotes.join(' · '))}</div>`
 			: ''
-		const categoryLabel = String(entry?.category_name || '').trim() || '–'
-		const partnerLabel = String(entry?.paymentPartner || '').trim() || '–'
-		const signedCents = resolveSignedEntryCents(entry, amountResolver)
-		const formattedAmount = enableIncomes && entry?.type === 'income'
-			? signedMoneyFormatter(Math.abs(signedCents) / 100)
-			: moneyFormatter(-(Math.abs(signedCents) / 100))
+		const isTransfer = entry?.type === 'transfer'
+		const fromName = typeof payerNameResolver === 'function'
+			? payerNameResolver(entry)
+			: (entry?.paid_by_display_name || entry?.user_display_name || entry?.paid_by_user_id || entry?.user_id || '')
+		const toName = entry?.split_user_display_name || entry?.split_user_id || ''
+		const categoryLabel = isTransfer
+			? (texts.common?.internalPayment?.() || 'Interne Zahlung')
+			: (String(entry?.category_name || '').trim() || '–')
+		const partnerLabel = isTransfer
+			? ([fromName, toName].map(name => String(name || '').trim()).filter(Boolean).join(' → ') || '–')
+			: (String(entry?.paymentPartner || '').trim() || '–')
+		const signedCents = isTransfer ? 0 : resolveSignedEntryCents(entry, amountResolver)
+		const formattedAmount = isTransfer
+			? moneyFormatter(resolveFullAmountCents(entry) / 100)
+			: (enableIncomes && entry?.type === 'income'
+				? signedMoneyFormatter(Math.abs(signedCents) / 100)
+				: moneyFormatter(-(Math.abs(signedCents) / 100)))
 
 		return `
 			<tr class="entry-print-row">

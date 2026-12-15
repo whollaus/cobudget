@@ -8,10 +8,43 @@ final class EntryShareCalculator {
 
 	/**
 	 * @param array<string, int> $shareBasisPointsByUserId Ordered user/share map.
-	 * @param array<string, int> $roundingBalancesByUserId Accumulated exact-share residuals in 1/10000-cent units.
+	 * @param array<string, int> $roundingBalancesByUserId Accumulated exact-share residuals in 1/10000-cent (or 1/n-cent for equal non-divisible splits) units.
 	 * @return array<string, array{share_basis_points: int, amount_cents: int}>
 	 */
 	public static function calculate(
+		int $amountCents,
+		string $splitMode,
+		?string $splitUserId,
+		string $payerUserId,
+		array $shareBasisPointsByUserId,
+		array $roundingBalancesByUserId = [],
+	): array {
+		$allocations = self::calculateWithResiduals(
+			$amountCents,
+			$splitMode,
+			$splitUserId,
+			$payerUserId,
+			$shareBasisPointsByUserId,
+			$roundingBalancesByUserId,
+		);
+
+		$result = [];
+		foreach ($allocations as $userId => $allocation) {
+			$result[$userId] = [
+				'share_basis_points' => $allocation['share_basis_points'],
+				'amount_cents' => $allocation['amount_cents'],
+			];
+		}
+
+		return $result;
+	}
+
+	/**
+	 * @param array<string, int> $shareBasisPointsByUserId Ordered user/share map.
+	 * @param array<string, int> $roundingBalancesByUserId Accumulated exact-share residuals.
+	 * @return array<string, array{share_basis_points: int, amount_cents: int, rounding_residual_units: int}>
+	 */
+	public static function calculateWithResiduals(
 		int $amountCents,
 		string $splitMode,
 		?string $splitUserId,
@@ -31,6 +64,7 @@ final class EntryShareCalculator {
 				$targetUserId => [
 					'share_basis_points' => 10000,
 					'amount_cents' => $amountCents,
+					'rounding_residual_units' => 0,
 				],
 			];
 		}
@@ -49,6 +83,7 @@ final class EntryShareCalculator {
 				$payerUserId => [
 					'share_basis_points' => 10000,
 					'amount_cents' => $amountCents,
+					'rounding_residual_units' => 0,
 				],
 			];
 		}
@@ -63,6 +98,10 @@ final class EntryShareCalculator {
 		}
 		$shares = self::normalizeShares($shares, $totalShare);
 		$totalShare = 10000;
+
+		if (self::isEqualPositiveBasisPoints($shares)) {
+			return self::calculateEqualPositiveSplit($amountCents, $shares, $roundingBalancesByUserId);
+		}
 
 		$rows = [];
 		$allocatedCents = 0;
@@ -96,6 +135,101 @@ final class EntryShareCalculator {
 			$result[$row['user_id']] = [
 				'share_basis_points' => $row['share_basis_points'],
 				'amount_cents' => $row['amount_cents'],
+				'rounding_residual_units' => ($amountCents * $row['share_basis_points']) - ($row['amount_cents'] * $totalShare),
+			];
+		}
+
+		return $result;
+	}
+
+	/** @param array<string, int> $shares */
+	private static function isEqualPositiveBasisPoints(array $shares): bool {
+		$positiveShares = array_filter($shares, static fn (int $bp): bool => $bp > 0);
+		$positiveCount = count($positiveShares);
+		if ($positiveCount <= 1 || (10000 % $positiveCount) === 0 || array_sum($positiveShares) !== 10000) {
+			return false;
+		}
+
+		$base = intdiv(10000, $positiveCount);
+		foreach ($positiveShares as $basisPoints) {
+			if ($basisPoints !== $base && $basisPoints !== ($base + 1)) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
+	/**
+	 * Distributes equal non-divisible splits (such as 33.34% / 33.33% / 33.33%) using exact 1/n cents
+	 * and rotates both remainder cents and remainder basis points via cumulative 1/n-cent balances.
+	 *
+	 * @param array<string, int> $shares
+	 * @param array<string, int> $roundingBalancesByUserId
+	 * @return array<string, array{share_basis_points: int, amount_cents: int, rounding_residual_units: int}>
+	 */
+	private static function calculateEqualPositiveSplit(
+		int $amountCents,
+		array $shares,
+		array $roundingBalancesByUserId,
+	): array {
+		$positiveCount = count(array_filter($shares, static fn (int $bp): bool => $bp > 0));
+		$baseCents = intdiv($amountCents, $positiveCount);
+		$remainingCents = $amountCents - ($baseCents * $positiveCount);
+		$baseBasisPoints = intdiv(10000, $positiveCount);
+		$remainingBasisPoints = 10000 - ($baseBasisPoints * $positiveCount);
+
+		$positiveRows = [];
+		$orderedUsers = array_keys($shares);
+		foreach ($orderedUsers as $index => $userId) {
+			if ($shares[$userId] <= 0) {
+				continue;
+			}
+			$positiveRows[] = [
+				'index' => $index,
+				'user_id' => $userId,
+				'configured_basis_points' => $shares[$userId],
+				'share_basis_points' => $baseBasisPoints,
+				'amount_cents' => $baseCents,
+				'rounding_score' => (int)($roundingBalancesByUserId[$userId] ?? 0) + $remainingCents,
+			];
+		}
+
+		usort($positiveRows, static function (array $left, array $right): int {
+			$scoreOrder = $right['rounding_score'] <=> $left['rounding_score'];
+			if ($scoreOrder !== 0) {
+				return $scoreOrder;
+			}
+			$configuredOrder = $right['configured_basis_points'] <=> $left['configured_basis_points'];
+			if ($configuredOrder !== 0) {
+				return $configuredOrder;
+			}
+
+			return $left['index'] <=> $right['index'];
+		});
+
+		for ($index = 0; $index < min($remainingCents, $positiveCount); $index++) {
+			$positiveRows[$index]['amount_cents']++;
+		}
+		for ($index = 0; $index < min($remainingBasisPoints, $positiveCount); $index++) {
+			$positiveRows[$index]['share_basis_points']++;
+		}
+
+		$byUser = [];
+		foreach ($positiveRows as $row) {
+			$byUser[$row['user_id']] = [
+				'share_basis_points' => $row['share_basis_points'],
+				'amount_cents' => $row['amount_cents'],
+				'rounding_residual_units' => $amountCents - ($row['amount_cents'] * $positiveCount),
+			];
+		}
+
+		$result = [];
+		foreach ($orderedUsers as $userId) {
+			$result[$userId] = $byUser[$userId] ?? [
+				'share_basis_points' => 0,
+				'amount_cents' => 0,
+				'rounding_residual_units' => 0,
 			];
 		}
 

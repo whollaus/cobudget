@@ -57,7 +57,7 @@
 							<span class="project-filter-caption">{{ $texts.filters.filter() }}</span>
 						</NcButton>
 					</template>
-					<TableFilters :showStatusFilter="false" group-lookup-filters show-type-buttons show-amount :show-time-range="false" reset-time-range="all"
+					<TableFilters :showStatusFilter="false" group-lookup-filters show-type-buttons :show-transfer-type="hasAdditionalProjectMembers" show-amount :show-time-range="false" reset-time-range="all"
 						:excluded-sections="['projectId']" :period-selection="areaPeriodSelection" :period-years="paymentYears"
 						:period-active="filters.timeRange !== 'all'" :categories="categories" :payment-partners="paymentPartners"
 						:hashtags="hashtags" :initial-filters="filters" :filter-availability="filterAvailability"
@@ -1268,7 +1268,9 @@ export default {
 
 		openEntrySidebar(options = {}) {
 			const safeOptions = (options instanceof Event) ? {} : options;
-			const defaultType = safeOptions.defaultType || (this.filters.type === 'income' ? 'income' : 'expense');
+			const defaultType = safeOptions.defaultType || (this.filters.type === 'income'
+				? 'income'
+				: (this.filters.type === 'transfer' && this.hasAdditionalProjectMembers ? 'transfer' : 'expense'));
 			this.$emit('open-entry-sidebar', { projectId: this.projectId, defaultType, ...safeOptions });
 		},
 		editEntry(entry) {

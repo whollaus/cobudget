@@ -8,13 +8,13 @@
 			:disabled="disabled" @update:model-value="$emit('update:modelValue', $event)">
 			<template #selected-option="option">
 				<span class="entry-type-value">
-					<MinusIcon v-if="option.value === 'expense'" :size="20" aria-hidden="true" /><PlusIcon v-else :size="20" aria-hidden="true" />
+					<MinusIcon v-if="option.value === 'expense'" :size="20" aria-hidden="true" /><SwapHorizontalIcon v-else-if="option.value === 'transfer'" :size="20" aria-hidden="true" /><PlusIcon v-else :size="20" aria-hidden="true" />
 					<span>{{ option.label }}</span>
 				</span>
 			</template>
 			<template #option="option">
 				<span class="entry-type-option" :class="`entry-type-option--${option.value}`">
-					<MinusIcon v-if="option.value === 'expense'" :size="20" aria-hidden="true" /><PlusIcon v-else :size="20" aria-hidden="true" />
+					<MinusIcon v-if="option.value === 'expense'" :size="20" aria-hidden="true" /><SwapHorizontalIcon v-else-if="option.value === 'transfer'" :size="20" aria-hidden="true" /><PlusIcon v-else :size="20" aria-hidden="true" />
 					<span>{{ option.label }}</span>
 				</span>
 			</template>
@@ -26,10 +26,11 @@
 import NcSelect from '@nextcloud/vue/components/NcSelect'
 import MinusIcon from 'vue-material-design-icons/Minus.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
+import SwapHorizontalIcon from 'vue-material-design-icons/SwapHorizontal.vue'
 
 export default {
 	name: 'EntryTypeField',
-	components: { NcSelect, MinusIcon, PlusIcon },
+	components: { NcSelect, MinusIcon, PlusIcon, SwapHorizontalIcon },
 	props: {
 		modelValue: { type: Object, default: null },
 		options: { type: Array, required: true },
@@ -84,6 +85,10 @@ export default {
 	--entry-type-color: var(--cobudget-success);
 	--entry-type-surface: var(--cobudget-success-light);
 }
+.entry-type-select--transfer {
+	--entry-type-color: var(--color-main-text);
+	--entry-type-surface: var(--cobudget-surface-muted, var(--color-background-dark));
+}
 .entry-type-select.v-select.select {
 	--vs-selected-color: var(--entry-type-color);
 	--vs-controls-color: var(--entry-type-color);
@@ -100,6 +105,10 @@ export default {
 :global(#vs-cobudget-payment-type__listbox .vs__dropdown-option:has(.entry-type-option--income)) {
 	--entry-type-color: var(--cobudget-success);
 	--entry-type-surface: var(--cobudget-success-light);
+}
+:global(#vs-cobudget-payment-type__listbox .vs__dropdown-option:has(.entry-type-option--transfer)) {
+	--entry-type-color: var(--color-main-text);
+	--entry-type-surface: var(--cobudget-surface-muted, var(--color-background-dark));
 }
 :global(#vs-cobudget-payment-type__listbox .vs__dropdown-option) {
 	color: var(--entry-type-color);

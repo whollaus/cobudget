@@ -33,6 +33,8 @@
 						<dl>
 							<div v-if="balance.receivedCents || balance.incomeShareCents"><dt>{{ $texts.areaDetail.received() }}</dt><dd>{{ formatAmount(balance.received) }}</dd></div>
 							<div v-if="balance.receivedCents || balance.incomeShareCents"><dt>{{ $texts.areaDetail.incomeShare() }}</dt><dd>{{ formatAmount(balance.incomeShare) }}</dd></div>
+							<div v-if="balance.transferSentCents"><dt>{{ $texts.areaDetail.sentInternally() }}</dt><dd>{{ formatAmount(balance.transferSent) }}</dd></div>
+							<div v-if="balance.transferReceivedCents"><dt>{{ $texts.areaDetail.receivedInternally() }}</dt><dd>{{ formatAmount(balance.transferReceived) }}</dd></div>
 						</dl>
 					</td>
 				</tr>
@@ -68,7 +70,7 @@ export default {
 			return (Number(basisPoints) / 100).toLocaleString(getAppLocale(), { maximumFractionDigits: 2 })
 		},
 		hasDetails(balance) {
-			return Boolean(balance.receivedCents || balance.incomeShareCents)
+			return Boolean(balance.receivedCents || balance.incomeShareCents || balance.transferSentCents || balance.transferReceivedCents)
 		},
 		isExpanded(balance) { return this.expandedMembers.includes(balance.userId) },
 		toggleDetails(balance) {

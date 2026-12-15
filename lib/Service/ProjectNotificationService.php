@@ -50,7 +50,8 @@ class ProjectNotificationService {
 		string $type,
 		int $amountCents,
 		string $currency,
-		string $description = ''
+		string $description = '',
+		string $transferRecipientUserId = ''
 	): void {
 		try {
 			if (!$this->projectNotificationsEnabled($actorUserId)) {
@@ -69,7 +70,12 @@ class ProjectNotificationService {
 
 			$actorName = $this->displayName($actorUserId);
 			$entryUserName = $this->displayName($entryUserId);
-			$entryType = $type === 'income' ? 'Income' : 'Expense';
+			$transferRecipientName = $transferRecipientUserId !== '' ? $this->displayName($transferRecipientUserId) : '';
+			$entryType = match ($type) {
+				'transfer' => 'Internal payment',
+				'income' => 'Income',
+				default => 'Expense',
+			};
 			$link = $this->projectLink($projectId);
 
 			foreach ($members as $recipientUserId) {
@@ -107,6 +113,7 @@ class ProjectNotificationService {
 							'projectName' => (string)$project['name'],
 							'actorName' => $actorName,
 							'entryUserName' => $entryUserName,
+							'recipientName' => $transferRecipientName,
 							'entryType' => $entryType,
 							'type' => $type,
 							'amount' => $this->formatAmount($amountCents),
@@ -248,11 +255,15 @@ class ProjectNotificationService {
 		$fairShare = [];
 		$received = [];
 		$incomeShare = [];
+		$transferSent = [];
+		$transferReceived = [];
 		foreach ($members as $memberId) {
 			$paid[$memberId] = 0;
 			$fairShare[$memberId] = 0;
 			$received[$memberId] = 0;
 			$incomeShare[$memberId] = 0;
+			$transferSent[$memberId] = 0;
+			$transferReceived[$memberId] = 0;
 		}
 		$shareBasisPoints = $this->memberShareBasisPoints($projectId, $members);
 
@@ -278,6 +289,17 @@ class ProjectNotificationService {
 		foreach ($entries as $entry) {
 			$amountCents = $this->amountCentsFromRow($entry);
 			$userId = (string)($entry['user_id'] ?? '');
+			if (($entry['type'] ?? '') === 'transfer') {
+				$currency = (string)($entry['currency'] ?: $currency);
+				if (isset($transferSent[$userId])) {
+					$transferSent[$userId] += $amountCents;
+				}
+				$splitTarget = trim((string)($entry['split_user_id'] ?? ''));
+				if ($splitTarget !== '' && isset($transferReceived[$splitTarget])) {
+					$transferReceived[$splitTarget] += $amountCents;
+				}
+				continue;
+			}
 			$isIncome = ($entry['type'] ?? '') === 'income';
 			if ($isIncome && isset($received[$userId])) {
 				$received[$userId] += $amountCents;
@@ -327,6 +349,8 @@ class ProjectNotificationService {
 				- ($fairShare[$memberId] ?? 0)
 				+ ($incomeShare[$memberId] ?? 0)
 				- ($received[$memberId] ?? 0)
+				+ ($transferSent[$memberId] ?? 0)
+				- ($transferReceived[$memberId] ?? 0)
 			);
 		}
 
@@ -351,67 +375,59 @@ class ProjectNotificationService {
 			}
 		}
 
-			$total = array_sum($shares);
-			$allWholePercent = true;
-			foreach ($shares as $shareBasisPoints) {
-				if ($shareBasisPoints % 100 !== 0) {
-					$allWholePercent = false;
-					break;
-				}
-			}
+		$total = array_sum($shares);
+		if ($total === 10000) {
+			return $shares;
+		}
 
-			if ($total === 10000 && $allWholePercent) {
-				return $shares;
-			}
-
-			$count = max(1, count($members));
-			if ($total <= 0) {
-				$basePercent = intdiv(100, $count);
-				$remainderPercent = 100 - ($basePercent * $count);
-				$shares = [];
-				foreach (array_values($members) as $index => $memberId) {
-					$shares[$memberId] = ($basePercent + ($index < $remainderPercent ? 1 : 0)) * 100;
-				}
-
-				return $shares;
-			}
-
-			$percentRows = [];
-			$allocatedPercent = 0;
-			foreach (array_values($members) as $index => $memberId) {
-				$rawPercent = (($shares[$memberId] ?? 0) / $total) * 100;
-				$wholePercent = (int)floor($rawPercent);
-				$allocatedPercent += $wholePercent;
-				$percentRows[] = [
-					'userId' => $memberId,
-					'percent' => $wholePercent,
-					'remainder' => $rawPercent - $wholePercent,
-					'index' => $index,
-				];
-			}
-
-			$remainingPercent = 100 - $allocatedPercent;
-			usort($percentRows, static function(array $a, array $b): int {
-				$remainderCompare = $b['remainder'] <=> $a['remainder'];
-				if ($remainderCompare !== 0) {
-					return $remainderCompare;
-				}
-
-				return $a['index'] <=> $b['index'];
-			});
-
-			for ($i = 0; $i < $remainingPercent && $i < count($percentRows); $i++) {
-				$percentRows[$i]['percent']++;
-			}
-
-			usort($percentRows, static fn(array $a, array $b): int => $a['index'] <=> $b['index']);
-
+		$count = max(1, count($members));
+		if ($total <= 0) {
+			$baseBasisPoints = intdiv(10000, $count);
+			$remainderBasisPoints = 10000 - ($baseBasisPoints * $count);
 			$shares = [];
-			foreach ($percentRows as $row) {
-				$shares[$row['userId']] = $row['percent'] * 100;
+			foreach (array_values($members) as $index => $memberId) {
+				$shares[$memberId] = $baseBasisPoints + ($index < $remainderBasisPoints ? 1 : 0);
 			}
 
 			return $shares;
+		}
+
+		$basisPointRows = [];
+		$allocatedBasisPoints = 0;
+		foreach (array_values($members) as $index => $memberId) {
+			$exact = max(0, (int)($shares[$memberId] ?? 0)) * 10000;
+			$basisPoints = intdiv($exact, $total);
+			$allocatedBasisPoints += $basisPoints;
+			$basisPointRows[] = [
+				'userId' => $memberId,
+				'basisPoints' => $basisPoints,
+				'remainder' => $exact - ($basisPoints * $total),
+				'index' => $index,
+			];
+		}
+
+		$remainingBasisPoints = 10000 - $allocatedBasisPoints;
+		usort($basisPointRows, static function(array $a, array $b): int {
+			$remainderCompare = $b['remainder'] <=> $a['remainder'];
+			if ($remainderCompare !== 0) {
+				return $remainderCompare;
+			}
+
+			return $a['index'] <=> $b['index'];
+		});
+
+		for ($i = 0; $i < $remainingBasisPoints && $i < count($basisPointRows); $i++) {
+			$basisPointRows[$i]['basisPoints']++;
+		}
+
+		usort($basisPointRows, static fn(array $a, array $b): int => $a['index'] <=> $b['index']);
+
+		$shares = [];
+		foreach ($basisPointRows as $row) {
+			$shares[$row['userId']] = $row['basisPoints'];
+		}
+
+		return $shares;
 	}
 
 	private function distributeAmountCents(int $amountCents, array $shareBasisPointsByUserId): array {

@@ -284,3 +284,32 @@ assert.equal(vm.memberError, 'Refresh offline')
 assert.equal(vm.editProjectData.name, 'Uncommitted name')
 api.get = quietGet
 console.log('Area background refresh passed: mounted controls, unchanged drafts and inline failures.')
+
+// Three-member equal split and two-decimal-place percentage handling.
+const threeMemberProject = () => ({
+	id: 1, name: 'WG', color: '#0082c9', owner_id: 'owner', is_owner: true, is_archived: false,
+	member_count: 3,
+	members: [
+		{ id: 'owner', displayName: 'Owner', shareBasisPoints: 3400 },
+		{ id: 'friend', displayName: 'Friend', shareBasisPoints: 3300 },
+		{ id: 'other', displayName: 'Other', shareBasisPoints: 3300 }
+	],
+	member_management_locked: false,
+	settings_actions: { delete_block_reason: null, archive_block_reason: null }
+})
+vm.id = '1'; state = threeMemberProject(); api.get = async url => url.includes('/entries') ? { data: { total: 0 } } : { data: state }
+await vm.fetchProjectSettings()
+vm.openShareDialog()
+vm.setEqualShares()
+assert.deepEqual(vm.shareRows.map(m => m.sharePercent), [33.34, 33.33, 33.33], 'Equal split uses 0.01% basis points for 3 members')
+assert.equal(vm.sharesSumBasisPoints, 10000, 'Equal 3-member split sums to 10000 basis points')
+assert.equal(vm.percentToBasisPoints('33,34'), 3334, 'Comma decimals convert to basis points')
+assert.equal(vm.percentToBasisPoints('33.33'), 3333, 'Dot decimals convert to basis points')
+assert.equal(vm.formatSharePercent(3334), '33,34', 'Formatting retains two decimal places in German locale')
+assert.equal(vm.formatSharePercent(5000), '50', 'Whole percentages do not show trailing zeros')
+vm.shareRows[0].sharePercent = '33,34'; vm.markShareEdited('owner'); vm.distributeShareRemainder()
+assert.deepEqual(vm.shareRows.map(m => m.sharePercent), ['33,34', 33.33, 33.33], 'Distributing remainder works in 0.01% steps')
+assert.equal(vm.sharesSumBasisPoints, 10000, 'Distributed remainder sums to 10000 basis points')
+vm.normalizeShareInput(vm.shareRows[0])
+assert.equal(vm.shareRows[0].sharePercent, 33.34, 'Blur normalization converts decimal strings to numeric percentages')
+console.log('Three-member two-decimal-place split passed.')

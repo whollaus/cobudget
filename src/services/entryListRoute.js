@@ -69,7 +69,7 @@ const FILTER_SHORTCUTS = Object.freeze({
 	expense: { type: 'expense' },
 })
 
-const TYPE_VALUES = new Set(['all', 'income', 'expense'])
+const TYPE_VALUES = new Set(['all', 'income', 'expense', 'transfer'])
 const STATUS_VALUES = new Set(['all', 'active', 'settled'])
 const TIME_RANGE_VALUES = new Set(['all', 'currentMonth', 'lastMonth', 'last30Days', 'currentYear', 'lastYear', 'custom', 'calendarSelection'])
 const TAG_VALUES = new Set(['all', 'important', 'review', 'fixedCost', 'childRelated', 'subscription', 'taxRelevant', 'insurance', 'future'])

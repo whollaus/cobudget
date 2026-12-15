@@ -61,10 +61,12 @@ class EmailNotificationService {
 				$link .= '#/settings?section=automatic-imports';
 			} elseif ($event === 'entry') {
 				$subject = $l->t('New payments in shared areas');
-				$body = $l->t($params['type'] === 'income'
-					? '%s created an income of %s %s in area %s.'
-					: '%s created an expense of %s %s in area %s.',
-					[$params['actorName'], $params['amount'], $params['currency'], $params['projectName']]);
+				$template = match ($params['type'] ?? '') {
+					'transfer' => '%s recorded an internal payment of %s %s in area %s.',
+					'income' => '%s created an income of %s %s in area %s.',
+					default => '%s created an expense of %s %s in area %s.',
+				};
+				$body = $l->t($template, [$params['actorName'], $params['amount'], $params['currency'], $params['projectName']]);
 				$link .= '#/projects/' . (int)$params['projectId'];
 			} else {
 				$subject = $l->t('Settled areas');

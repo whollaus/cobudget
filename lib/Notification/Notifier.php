@@ -71,9 +71,11 @@ class Notifier implements INotifier {
 			$amount = $this->param($params, 'amount');
 			$currency = $this->param($params, 'currency') ?: 'EUR';
 
-			$subject = $type === 'income'
-				? $l->t('%s created an income of %s %s in area %s.', [$actorName, $amount, $currency, $projectName])
-				: $l->t('%s created an expense of %s %s in area %s.', [$actorName, $amount, $currency, $projectName]);
+			$subject = match ($type) {
+				'transfer' => $l->t('%s recorded an internal payment of %s %s in area %s.', [$actorName, $amount, $currency, $projectName]),
+				'income' => $l->t('%s created an income of %s %s in area %s.', [$actorName, $amount, $currency, $projectName]),
+				default => $l->t('%s created an expense of %s %s in area %s.', [$actorName, $amount, $currency, $projectName]),
+			};
 
 			$notification->setParsedSubject($subject)
 				->setLink($this->projectLink($projectId));
@@ -132,10 +134,18 @@ class Notifier implements INotifier {
 	private function buildProjectEntryMessage(array $params, $l): string {
 		$type = $this->param($params, 'type');
 		$entryUserName = $this->param($params, 'entryUserName');
+		$recipientName = $this->param($params, 'recipientName');
 		$description = $this->param($params, 'description');
 
 		$details = [];
-		if ($entryUserName !== '') {
+		if ($type === 'transfer') {
+			if ($entryUserName !== '') {
+				$details[] = $l->t('From: %s', [$entryUserName]);
+			}
+			if ($recipientName !== '') {
+				$details[] = $l->t('To: %s', [$recipientName]);
+			}
+		} elseif ($entryUserName !== '') {
 			$details[] = $type === 'income'
 				? $l->t('Received by: %s', [$entryUserName])
 				: $l->t('Paid by: %s', [$entryUserName]);

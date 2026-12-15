@@ -22,7 +22,7 @@ const texts = new Proxy({}, { get: (_, section) => new Proxy({}, { get: (_, key)
 const shell = tag => ({ setup: (_, { slots, attrs }) => () => Vue.h(tag, attrs, [slots.trigger?.(), slots.icon?.(), slots.default?.()]) })
 const amounts = await import(moduleUrl('src/services/annualOverview.js'))
 const { filterChipIcon } = await import(`data:text/javascript;charset=utf-8,${encodeURIComponent(fs.readFileSync(new URL('../src/services/filterChipIcons.js', import.meta.url), 'utf8').replace("'@mdi/js'", JSON.stringify(new URL('../node_modules/@mdi/js/mdi.js', import.meta.url).href)))}`)
-const bindings = { filterChipIcon, ClipboardCheckIcon: shell('i'), CalendarOutlineIcon: shell('i'), ShapeOutlineIcon: shell('i'), AccountOutlineIcon: shell('i'), FolderIcon: shell('i'), TagOutlineIcon: shell('i'), PoundIcon: shell('i'), BellOutlineIcon: shell('i'), PaperclipIcon: shell('i'), CashIcon: shell('i'), CalendarClockOutlineIcon: shell('i'),  ReportPeriodPicker: {}, PlusIcon: shell('i'), MinusIcon: shell('i'), useId: Vue.useId, ...routes, ...amounts, NcButton:shell('button'), NcChip:{props:['text'],setup:props=>()=>Vue.h('span',{class:'chip'},props.text)},
+const bindings = { filterChipIcon, ClipboardCheckIcon: shell('i'), CalendarOutlineIcon: shell('i'), ShapeOutlineIcon: shell('i'), AccountOutlineIcon: shell('i'), FolderIcon: shell('i'), TagOutlineIcon: shell('i'), PoundIcon: shell('i'), BellOutlineIcon: shell('i'), PaperclipIcon: shell('i'), CashIcon: shell('i'), CalendarClockOutlineIcon: shell('i'),  ReportPeriodPicker: {}, PlusIcon: shell('i'), MinusIcon: shell('i'), SwapHorizontalIcon: shell('i'), useId: Vue.useId, ...routes, ...amounts, NcButton:shell('button'), NcChip:{props:['text'],setup:props=>()=>Vue.h('span',{class:'chip'},props.text)},
  ArrowLeftIcon:shell('i'), ChevronRightIcon:shell('i'), CheckIcon:shell('i'), CategoryIcon:shell('i'), AreaIcon:shell('i'), ChevronDownIcon:shell('i'), MagnifyIcon:shell('i'), FilterVariantIcon:shell('i'), NavigationIcon:shell('i'), AnchoredPopover:shell('section'),
  TableFilters:{props:['section'],setup:props=>()=>Vue.h('div',{'data-filter-section':props.section || 'all'})},
  NcFormBoxSwitch:shell('label'), NcInputField:shell('input'), NcCheckboxRadioSwitch:shell('label'), NcRadioGroup:shell('div'), NcRadioGroupButton:shell('button'), PaymentFilterSelect:shell('section'),
@@ -237,4 +237,51 @@ assert.equal(filterState.hasActiveFilters, true)
 filterState.clearFilters()
 assert.equal(filterState.localFilters.tags, 'all')
 assert.equal(filterState.localFilters.timeRange, 'currentYear')
-console.log('Payment filters passed: view identity, legacy links, label union/toggle, counts, chips, unassigned scope, native toolbar rendering and debounce-safe reset.')
+
+// Internal transfers filter & print support
+const transferRoute = parsePersonalEntryListRouteQuery({ type: 'transfer' })
+assert.equal(transferRoute.filters.type, 'transfer', 'Route parser accepts transfer type')
+const transferChipState = state({ type: 'transfer' })
+const transferChip = transferChipState.chips.find(chip => chip.key === 'type')
+assert.equal(transferChip.label, 'filters.onlyInternalPayments', 'Filter bar renders transfer chip')
+transferChipState.removeChip(transferChip)
+assert.equal(transferChipState.filters.type, 'all', 'Removing transfer chip resets type to all')
+
+const areaFilterWithTransfer = Vue.createSSRApp(table, {
+ initialFilters: { ...createPersonalEntryFilters(), type: 'transfer' },
+ showTypeButtons: true,
+ showTransferType: true,
+})
+Object.assign(areaFilterWithTransfer.config.globalProperties, { ...features, $enableIncomes: false, $texts: texts })
+const areaFilterHtml = await renderToString(areaFilterWithTransfer)
+assert.match(areaFilterHtml, /filters\.internalShort/, 'Area table filter renders short internal payment button even when incomes are disabled')
+
+const areaFilterAvailable = Vue.createSSRApp(table, {
+ initialFilters: { ...createPersonalEntryFilters() },
+ filterAvailability: { hasTransfers: true },
+ showTypeButtons: true,
+ showTransferType: true,
+})
+Object.assign(areaFilterAvailable.config.globalProperties, { ...features, $enableIncomes: false, $texts: texts })
+assert.match(await renderToString(areaFilterAvailable), /filters\.internalShort/, 'Area table filter renders internal button when transfers exist')
+
+const areaFilterNoTransfers = Vue.createSSRApp(table, {
+ initialFilters: { ...createPersonalEntryFilters() },
+ filterAvailability: { hasTransfers: false },
+ showTypeButtons: true,
+ showTransferType: true,
+})
+Object.assign(areaFilterNoTransfers.config.globalProperties, { ...features, $enableIncomes: true, $texts: texts })
+assert.doesNotMatch(await renderToString(areaFilterNoTransfers), /filters\.internalShort/, 'Area table filter hides internal button when no transfers exist')
+
+const areaFilterPersonal = Vue.createSSRApp(table, {
+ initialFilters: { ...createPersonalEntryFilters() },
+ filterAvailability: { hasTransfers: true },
+ showTypeButtons: true,
+ showTransferType: false,
+})
+Object.assign(areaFilterPersonal.config.globalProperties, { ...features, $enableIncomes: true, $texts: texts })
+const areaFilterPersonalHtml = await renderToString(areaFilterPersonal)
+assert.doesNotMatch(areaFilterPersonalHtml, /filters\.internalShort/, 'Personal/solo filter omits internal payments')
+
+console.log('Payment filters passed: view identity, legacy links, label union/toggle, counts, chips, unassigned scope, native toolbar rendering, debounce-safe reset and internal transfers.')

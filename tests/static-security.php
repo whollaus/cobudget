@@ -770,7 +770,48 @@ try {
 	$assertContains($appDataLockMiddleware, 'ApiV1Controller', 'AppDataLockMiddleware applies v1 security headers to ApiV1Controller responses');
 	$assertContains($appDataLockMiddleware, 'ApiV1HttpException', 'AppDataLockMiddleware converts ApiV1HttpException into JSON responses');
 	$assertContains($appDataLockMiddleware, 'AppBusyException', 'AppDataLockMiddleware converts AppBusyException on v1 routes into 503 JSON responses');
+	$assertContains($appDataLockMiddleware, "UserController && \$methodName === 'resetAll'", 'AppDataLockMiddleware acquires exclusive lock for UserController::resetAll');
 	$assertContains($routesFile, "'requirements' => ['id' => '\\d+']", 'routes.php restricts v1 entry ID route parameters to digits');
+
+	$assertContains($entry, "], ';', '\"', '');", 'EntryController::buildEntriesCsv uses RFC-4180 empty escape character');
+	$assertNotContains($entry, "], ';', '\"', '\\\\');", 'EntryController::buildEntriesCsv does not pass backslash escape to fputcsv');
+	$assertContains($entry, "if (\$this->dbBool(\$project['is_archived'] ?? false)) {", 'EntryController::create and bulkImport reject archived areas');
+	$backupServiceSource = $read('lib/Service/BackupService.php');
+	$assertContains($backupServiceSource, "\$normalized['backup_schedule'] = \$this->normalizeSchedule(", 'BackupService::normalizeUserSettings validates restored backup_schedule');
+	$assertContains($backupServiceSource, "\$normalized['backup_retention_count'] = (string)\$this->normalizeRetentionCount(", 'BackupService::normalizeUserSettings validates restored backup_retention_count');
+
+	$assertContains($project, '$this->stopMemberRecurrences($id, $userId);', 'ProjectController::removeMember stops shared recurring series for the removed member');
+	$assertContains($recurrences, '->eq(\'project.is_archived\'', 'RecurringPaymentService::processDue skips archived areas');
+	$assertContains($recurrences, '->isNotNull(\'payer_member.id\')', 'RecurringPaymentService::processDue verifies shared payer membership');
+	$assertContains($recurrences, '->isNotNull(\'split_member.id\')', 'RecurringPaymentService::processDue verifies single_user split target membership');
+
+	$assertContains($entry, "\$this->dbBool(\$entry['is_locked'] ?? false)", 'EntryController::stopRecurrence rejects locked personal projections');
+	$assertContains($backupServiceSource, 'registerRestoreLockShutdownCleanup()', 'BackupService registers shutdown cleanup for restore locks');
+	$backupRestorePos = strpos($backupServiceSource, '$this->readBackupArchive(');
+	$backupLockPos = strpos($backupServiceSource, '$restoreLock = $this->acquireRestoreLock();');
+	if ($backupRestorePos === false || $backupLockPos === false || $backupRestorePos >= $backupLockPos) {
+		$failures[] = 'BackupService::restoreBackup must validate archives before acquiring the global restore lock';
+	}
+	$reminderServiceSource = $read('lib/Service/ReminderService.php');
+	$calendarReminderSource = $read('lib/Service/CalendarReminderService.php');
+	$assertContains($reminderServiceSource, 'isSettledSharedEntry(', 'ReminderService guards settled shared payments');
+	$assertContains($reminderServiceSource, "->eq('is_settled'", 'ReminderService checks is_settled atomically when updating shared entries');
+	$assertContains($calendarReminderSource, "\$entry['entry_settled']", 'CalendarReminderService keeps settled shared titles and times canonical');
+
+	$autoImportRulesSource = $read('lib/Service/AutoImportRules.php');
+	$assertContains($autoImportRulesSource, 'public const MAX_RULES_PER_USER = 50;', 'AutoImportRules caps rules per user at 50');
+	$assertContains($autoImportRulesSource, 'countForUser($userId) >= self::MAX_RULES_PER_USER', 'AutoImportRules enforces per-user rule creation cap');
+	$assertContains($autoImportRulesSource, "->groupBy('r.user_id')", 'AutoImportRules::due discovers users fairly for round-robin cron batching');
+
+	$assertContains($project, '$this->removeMemberImportRules($id, $userId);', 'ProjectController::removeMember removes auto-import rules for the removed member');
+	$assertContains($project, '$this->autoImportRules->withAreaLock($id, true,', 'ProjectController locks areas during member removal');
+	$userDeletionServiceSource = $read('lib/Service/UserDeletionService.php');
+	foreach (['cobudget_reminders', 'cobudget_import_rules', 'cobudget_import_files'] as $deletionRefTable) {
+		$assertContains($userDeletionServiceSource, "['" . $deletionRefTable . "', 'user_id']", 'UserDeletionService::hasUserReferences checks ' . $deletionRefTable);
+	}
+	$assertContains($entry, '$this->db->escapeLikeParameter($search)', 'EntryController::applyEntrySearch escapes LIKE wildcards');
+	$assertContains($entry, "'X-Content-Type-Options' => 'nosniff'", 'EntryController::downloadAttachment sets X-Content-Type-Options: nosniff');
+	$assertContains($entry, '$this->isSafeAttachmentMimeType($rawMimeType)', 'EntryController::downloadAttachment falls back when attachment MIME is unsafe');
 } catch (Throwable $e) {
 	$failures[] = $e->getMessage();
 }

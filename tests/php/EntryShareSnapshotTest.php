@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace CoBudget\Tests;
 
+require_once __DIR__ . '/BulkImportContractTest.php';
 require_once dirname(__DIR__, 2) . '/lib/Service/EntryShareCalculator.php';
+require_once dirname(__DIR__, 2) . '/lib/Service/EntryShareService.php';
 
 use CoBudget\Tests\Support\TestRunner;
 use OCA\CoBudget\Service\EntryShareCalculator;
+use OCA\CoBudget\Service\EntryShareService;
 
 return [
 	'Entry share snapshots preserve exact cents for a 50/50 split' => function (TestRunner $t): void {
@@ -189,5 +192,185 @@ return [
 		$t->assertNotContains('syncEntry', $updateShares, 'Changing area defaults must affect only future or explicitly edited payments');
 		$t->assertNotContains('cobudget_entry_shares', $updateShares, 'Area-default updates must not rewrite historical payment allocations');
 		$t->assertContains('resetRoundingBalancesForProject($id)', $updateShares, 'A changed default split should begin a fresh cumulative rounding period');
+	},
+
+	'Three equal members rotate remainder cents and 33.34 percent across 100 EUR payments' => function (TestRunner $t): void {
+		$shares = ['user-a' => 3334, 'user-b' => 3333, 'user-c' => 3333];
+		$balances = ['user-a' => 0, 'user-b' => 0, 'user-c' => 0];
+		$totals = ['user-a' => 0, 'user-b' => 0, 'user-c' => 0];
+		$snapshots = [];
+
+		for ($payment = 0; $payment < 3; $payment++) {
+			$allocations = EntryShareCalculator::calculateWithResiduals(
+				10000,
+				'project_shares',
+				null,
+				'user-a',
+				$shares,
+				$balances,
+			);
+			$snapshots[] = $allocations;
+			foreach ($allocations as $userId => $allocation) {
+				$totals[$userId] += $allocation['amount_cents'];
+				$balances[$userId] += $allocation['rounding_residual_units'];
+			}
+		}
+
+		$t->assertSame([3334, 3333, 3333], array_column($snapshots[0], 'amount_cents'), 'First 100 EUR payment gives user-a 33.34 EUR');
+		$t->assertSame([3334, 3333, 3333], array_column($snapshots[0], 'share_basis_points'), 'First 100 EUR payment assigns 33.34% to user-a');
+		$t->assertSame([3333, 3334, 3333], array_column($snapshots[1], 'amount_cents'), 'Second 100 EUR payment rotates 33.34 EUR to user-b');
+		$t->assertSame([3333, 3334, 3333], array_column($snapshots[1], 'share_basis_points'), 'Second 100 EUR payment rotates 33.34% to user-b');
+		$t->assertSame([3333, 3333, 3334], array_column($snapshots[2], 'amount_cents'), 'Third 100 EUR payment rotates 33.34 EUR to user-c');
+		$t->assertSame([3333, 3333, 3334], array_column($snapshots[2], 'share_basis_points'), 'Third 100 EUR payment rotates 33.34% to user-c');
+		$t->assertSame(['user-a' => 10000, 'user-b' => 10000, 'user-c' => 10000], $totals, 'Three 100 EUR payments total exactly 100.00 EUR per member');
+		$t->assertSame(['user-a' => 0, 'user-b' => 0, 'user-c' => 0], $balances, 'Three equal payments return cumulative rounding balances to zero');
+	},
+
+	'Three equal members keep mixed-amount payments within 1 cent and converge exactly' => function (TestRunner $t): void {
+		$shares = ['user-a' => 3334, 'user-b' => 3333, 'user-c' => 3333];
+		$balances = ['user-a' => 0, 'user-b' => 0, 'user-c' => 0];
+		$totals = ['user-a' => 0, 'user-b' => 0, 'user-c' => 0];
+		$amounts = [100000, 1000, 1000];
+		$firstAllocation = null;
+
+		foreach ($amounts as $index => $amountCents) {
+			$allocations = EntryShareCalculator::calculateWithResiduals(
+				$amountCents,
+				'project_shares',
+				null,
+				'user-a',
+				$shares,
+				$balances,
+			);
+			if ($index === 0) {
+				$firstAllocation = $allocations;
+			}
+			foreach ($allocations as $userId => $allocation) {
+				$totals[$userId] += $allocation['amount_cents'];
+				$balances[$userId] += $allocation['rounding_residual_units'];
+			}
+		}
+
+		$t->assertSame([33334, 33333, 33333], array_column($firstAllocation, 'amount_cents'), '1000 EUR payment only differs by 1 cent instead of 10 cents');
+		$t->assertSame(['user-a' => 34000, 'user-b' => 34000, 'user-c' => 34000], $totals, '1020 EUR across mixed payments splits to exactly 340 EUR each');
+		$t->assertSame(['user-a' => 0, 'user-b' => 0, 'user-c' => 0], $balances, 'Mixed payments summing to a multiple of 3 cents balance to zero');
+	},
+
+	'Equal active subset with zero-percent member rotates only among positive members' => function (TestRunner $t): void {
+		$shares = ['user-a' => 3334, 'user-b' => 3333, 'user-c' => 3333, 'user-d' => 0];
+		$balances = ['user-a' => 0, 'user-b' => 0, 'user-c' => 0, 'user-d' => 0];
+		$totals = ['user-a' => 0, 'user-b' => 0, 'user-c' => 0, 'user-d' => 0];
+
+		for ($payment = 0; $payment < 3; $payment++) {
+			$allocations = EntryShareCalculator::calculateWithResiduals(
+				10000,
+				'project_shares',
+				null,
+				'user-a',
+				$shares,
+				$balances,
+			);
+			$t->assertSame(0, $allocations['user-d']['amount_cents'], 'Zero-percent member receives 0 cents');
+			$t->assertSame(0, $allocations['user-d']['share_basis_points'], 'Zero-percent member retains 0 basis points');
+			foreach ($allocations as $userId => $allocation) {
+				$totals[$userId] += $allocation['amount_cents'];
+				$balances[$userId] += $allocation['rounding_residual_units'];
+			}
+		}
+
+		$t->assertSame(['user-a' => 10000, 'user-b' => 10000, 'user-c' => 10000, 'user-d' => 0], $totals, 'Positive subset splits equally while zero member stays at 0');
+	},
+
+	'Legacy whole-percent and custom fractional splits preserve exact configured percentages' => function (TestRunner $t): void {
+		$legacy = EntryShareCalculator::calculateWithResiduals(
+			10000,
+			'project_shares',
+			null,
+			'user-a',
+			['user-a' => 3400, 'user-b' => 3300, 'user-c' => 3300],
+		);
+		$t->assertSame([3400, 3300, 3300], array_column($legacy, 'amount_cents'), 'Explicit legacy 34/33/33 split keeps its configured percentages');
+		$t->assertSame([3400, 3300, 3300], array_column($legacy, 'share_basis_points'), 'Explicit legacy 34/33/33 split does not override basis points');
+
+		$custom = EntryShareCalculator::calculateWithResiduals(
+			10000,
+			'project_shares',
+			null,
+			'user-a',
+			['user-a' => 5058, 'user-b' => 4942],
+		);
+		$t->assertSame([5058, 4942], array_column($custom, 'amount_cents'), 'Custom fractional split preserves exact 50.58% / 49.42% amounts');
+		$t->assertSame([5058, 4942], array_column($custom, 'share_basis_points'), 'Custom fractional split preserves exact basis points');
+	},
+
+	'EntryShareService persists rotating 33.34 percent snapshots and reverses residuals on delete' => function (TestRunner $t): void {
+		$db = new BulkImportTestDatabase();
+		$db->pdo->exec("INSERT INTO cobudget_projects (id, name, owner_id, workspace_id) VALUES (10, 'WG', 'alice', 1)");
+		$db->pdo->exec("INSERT INTO cobudget_members (project_id, user_id, share_basis_points, personal_workspace_id) VALUES (10, 'alice', 3334, 1), (10, 'bob', 3333, 2), (10, 'carol', 3333, 3)");
+		$db->pdo->exec("INSERT INTO cobudget_entries (id, user_id, project_id, entry_kind, type, amount, amount_cents, date, split_mode, workspace_id) VALUES
+			(1, 'alice', 10, 'shared', 'expense', '100.00', 10000, 1700000000, 'project_shares', 1),
+			(2, 'bob', 10, 'shared', 'expense', '100.00', 10000, 1700000100, 'project_shares', 1),
+			(3, 'carol', 10, 'shared', 'income', '100.00', 10000, 1700000200, 'project_shares', 1),
+			(4, 'carol', 10, 'shared', 'expense', '100.00', 10000, 1700000300, 'project_shares', 1)");
+
+		$service = new EntryShareService($db);
+		$service->syncEntry(1);
+		$service->syncEntry(2);
+		$service->syncEntry(3);
+
+		$sharesFor = static function (int $entryId) use ($db): array {
+			$stmt = $db->pdo->prepare('SELECT user_id, share_basis_points, amount_cents FROM cobudget_entry_shares WHERE entry_id = ? ORDER BY id ASC');
+			$stmt->execute([$entryId]);
+			$out = [];
+			foreach ($stmt->fetchAll(\PDO::FETCH_ASSOC) as $row) {
+				$out[$row['user_id']] = [
+					'share_basis_points' => (int)$row['share_basis_points'],
+					'amount_cents' => (int)$row['amount_cents'],
+				];
+			}
+			return $out;
+		};
+
+		$t->assertSame([
+			'alice' => ['share_basis_points' => 3334, 'amount_cents' => 3334],
+			'bob' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+			'carol' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+		], $sharesFor(1), 'First expense gives alice 33.34% and 33.34 EUR');
+		$t->assertSame([
+			'alice' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+			'bob' => ['share_basis_points' => 3334, 'amount_cents' => 3334],
+			'carol' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+		], $sharesFor(2), 'Second expense rotates 33.34% and 33.34 EUR to bob');
+		$t->assertSame([
+			'alice' => ['share_basis_points' => 3334, 'amount_cents' => 3334],
+			'bob' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+			'carol' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+		], $sharesFor(3), 'Income bucket starts independently from expense rotation');
+
+		$service->deleteForEntry(2);
+		$service->syncEntry(4);
+		$t->assertSame([
+			'alice' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+			'bob' => ['share_basis_points' => 3334, 'amount_cents' => 3334],
+			'carol' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+		], $sharesFor(4), 'Deleting entry 2 restores the rounding balance so entry 4 gives bob 33.34%');
+
+		$service->syncEntry(2);
+		$t->assertSame([
+			'alice' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+			'bob' => ['share_basis_points' => 3333, 'amount_cents' => 3333],
+			'carol' => ['share_basis_points' => 3334, 'amount_cents' => 3334],
+		], $sharesFor(2), 'Adding the third expense completes the cycle on carol with 33.34%');
+
+		$units = $db->pdo->query('SELECT user_id, expense_rounding_units, income_rounding_units FROM cobudget_members WHERE project_id = 10 ORDER BY id ASC')->fetchAll(\PDO::FETCH_ASSOC);
+		$t->assertSame([
+			['user_id' => 'alice', 'expense_rounding_units' => 0, 'income_rounding_units' => -2],
+			['user_id' => 'bob', 'expense_rounding_units' => 0, 'income_rounding_units' => 1],
+			['user_id' => 'carol', 'expense_rounding_units' => 0, 'income_rounding_units' => 1],
+		], array_map(static fn (array $r): array => [
+			'user_id' => $r['user_id'],
+			'expense_rounding_units' => (int)$r['expense_rounding_units'],
+			'income_rounding_units' => (int)$r['income_rounding_units'],
+		], $units), 'Three expenses return expense rounding units to zero while keeping income units isolated');
 	},
 ];

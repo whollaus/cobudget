@@ -65,6 +65,7 @@ class ReminderService {
 	public function savePaymentDetails(string $uid, int $entryId, array $data, ?array $current): void {
 		$entry = $this->payments($uid, false)[$entryId] ?? null;
 		if (!$entry) throw new \OutOfBoundsException();
+		if ($this->isSettledSharedEntry($entry)) throw new \DomainException('Settled shared payments cannot be edited');
 		$date = (int)($entry['reminder_date'] ?? 0);
 		if (!$date) {
 			if ($current) $this->deleteRecord($uid, (int)$current['id']);
@@ -112,6 +113,11 @@ class ReminderService {
 		if ($limit !== null) {
 			$q->setMaxResults($limit)->orderBy('e.date', 'DESC');
 			$q->andWhere($q->expr()->orX($q->expr()->isNull('e.reminder_date'), $q->expr()->lte('e.reminder_date', $q->createNamedParameter(0))));
+			$q->andWhere($q->expr()->orX(
+				$q->expr()->neq('e.entry_kind', $q->createNamedParameter('shared')),
+				$q->expr()->isNull('e.is_settled'),
+				$q->expr()->eq('e.is_settled', $q->createNamedParameter(false, \PDO::PARAM_BOOL))
+			));
 		}
 		if ($search !== '') $q->andWhere($q->expr()->iLike('e.description', $q->createNamedParameter('%'.$this->db->escapeLikeParameter($search).'%')));
 		$r = $q->executeQuery();
@@ -130,6 +136,14 @@ class ReminderService {
 
 	private function signature(array $entry): string {
 		return hash('sha256', json_encode([(int)$entry['reminder_date'], (string)($entry['reminder_text'] ?? '')], JSON_THROW_ON_ERROR));
+	}
+
+	private function isSettledSharedEntry(array $entry): bool {
+		if (($entry['entry_kind'] ?? '') !== 'shared') {
+			return false;
+		}
+		$settled = $entry['is_settled'] ?? false;
+		return $settled === true || $settled === 1 || $settled === '1' || $settled === 'true';
 	}
 
 	private function write(string $uid, ?int $id, array $values): int {
@@ -185,6 +199,7 @@ class ReminderService {
 				$r['project_id'] = $e['project_id'] ?? null;
 				$r['project_name'] = $e['project_name'] ?? null;
 				$r['entry_kind'] = $e['entry_kind'] ?? 'personal';
+				$r['entry_settled'] = $e !== null && $this->isSettledSharedEntry($e);
 				$r['payment_title'] = $e?trim((string)($e['description'] ?? '')): null;
 				$r['payment_workspace_id'] = $e ? (int)($e['entry_kind'] === 'shared' ? $e['member_workspace_id'] : $e['workspace_id']) : null;
 				$r['payment_date'] = $e?(int)$e['date']:null;
@@ -202,6 +217,7 @@ class ReminderService {
 		$row = $this->rows($uid)[$id] ?? null;
 		if (!$row) throw new \OutOfBoundsException();
 		if ((int)$row['revision'] !== $revision) throw new \DomainException();
+		if (!empty($row['entry_settled'])) throw new \DomainException('Settled shared payments cannot be edited');
 		if ($row['status'] !== 'active' || $remindAt <= time() || $remindAt <= (int)$row['remind_at']) {
 			throw new \InvalidArgumentException('Choose a later reminder time');
 		}
@@ -247,25 +263,34 @@ class ReminderService {
 					if (!$e) throw new \OutOfBoundsException();
 					if ($current && $current['entry_signature'] !== $this->signature($e)) throw new \DomainException();
 					if (!$current && !empty($e['reminder_date'])) throw new \DomainException();
-					$values['entry_signature'] = $this->signature(['reminder_date' => $date, 'reminder_text' => $title]);
-					$q = $this->db->getQueryBuilder();
-					$q->update('cobudget_entries')->set('reminder_date', $q->createNamedParameter($date))->set('reminder_text', $q->createNamedParameter($title));
-					if ((int)($e['reminder_date'] ?? 0) !== $date)$q->set('reminder_notified', $q->createNamedParameter(false));
-					$q->andWhere($q->expr()->orX($q->expr()->isNull('reminder_date'), $q->expr()->eq('reminder_date', $q->createNamedParameter((int)($e['reminder_date'] ?? 0))))) ->andWhere($q->expr()->eq('entry_kind', $q->createNamedParameter($e['entry_kind'])));
-					if ($e['entry_kind'] === 'shared') {
-						$membership = $this->db->getQueryBuilder();
-						$membership->select('project_id')->from('cobudget_members')->where($membership->expr()->eq('user_id', $q->createNamedParameter($uid)));
-						$q->andWhere($q->expr()->in('project_id', $q->createFunction($membership->getSQL())));
+					$settledShared = $this->isSettledSharedEntry($e);
+					$existingDate = (int)($e['reminder_date'] ?? 0);
+					$existingTitle = trim((string)($e['reminder_text'] ?? ''));
+					if ($settledShared && (!$current || $existingDate !== $date || $existingTitle !== $title)) {
+						throw new \DomainException('Settled shared payments cannot be edited');
 					}
-					if ($e['reminder_text'] === null) $q->andWhere($q->expr()->isNull('reminder_text'));
-					else $q->andWhere($q->expr()->eq('reminder_text', $q->createNamedParameter($e['reminder_text'])));
-					$changed = $q->andWhere($q->expr()->eq('id', $q->createNamedParameter($entryId)))->andWhere($q->expr()->eq('user_id', $q->createNamedParameter($e['user_id'])))->executeStatement();
-					if ($changed === 0) {
-						$actual = $this->payments($uid, false)[$entryId] ?? null;
-						if (!$actual || (int)$actual['reminder_date'] !== $date || $actual['reminder_text'] !== $title) throw new \DomainException();
+					$values['entry_signature'] = $this->signature(['reminder_date' => $date, 'reminder_text' => $title]);
+					if (!$settledShared) {
+						$q = $this->db->getQueryBuilder();
+						$q->update('cobudget_entries')->set('reminder_date', $q->createNamedParameter($date))->set('reminder_text', $q->createNamedParameter($title));
+						if ((int)($e['reminder_date'] ?? 0) !== $date)$q->set('reminder_notified', $q->createNamedParameter(false));
+						$q->andWhere($q->expr()->orX($q->expr()->isNull('reminder_date'), $q->expr()->eq('reminder_date', $q->createNamedParameter((int)($e['reminder_date'] ?? 0))))) ->andWhere($q->expr()->eq('entry_kind', $q->createNamedParameter($e['entry_kind'])));
+						if ($e['entry_kind'] === 'shared') {
+							$membership = $this->db->getQueryBuilder();
+							$membership->select('project_id')->from('cobudget_members')->where($membership->expr()->eq('user_id', $q->createNamedParameter($uid)));
+							$q->andWhere($q->expr()->in('project_id', $q->createFunction($membership->getSQL())));
+							$q->andWhere($q->expr()->eq('is_settled', $q->createNamedParameter(false, \PDO::PARAM_BOOL)));
+						}
+						if ($e['reminder_text'] === null) $q->andWhere($q->expr()->isNull('reminder_text'));
+						else $q->andWhere($q->expr()->eq('reminder_text', $q->createNamedParameter($e['reminder_text'])));
+						$changed = $q->andWhere($q->expr()->eq('id', $q->createNamedParameter($entryId)))->andWhere($q->expr()->eq('user_id', $q->createNamedParameter($e['user_id'])))->executeStatement();
+						if ($changed === 0) {
+							$actual = $this->payments($uid, false)[$entryId] ?? null;
+							if (!$actual || $this->isSettledSharedEntry($actual) || (int)$actual['reminder_date'] !== $date || $actual['reminder_text'] !== $title) throw new \DomainException();
+						}
+						$this->recordPaymentHistory($uid, $e, $date, $title);
 					}
 				}
-				if ($entryId !== null) $this->recordPaymentHistory($uid, $e, $date, $title);
 				$saved = $this->write($uid, $id, $values);
 				$this->db->commit();
 				return $saved;

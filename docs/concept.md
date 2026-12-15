@@ -27,6 +27,11 @@ person's personal overview includes €60 of expenses. With no other open paymen
 the other person owes you €60. This keeps your share of the cost separate from
 the amount that left your bank account.
 
+If the other person pays you back €20, choose **Internal payment** in the area.
+Select the other person under **From** and yourself under **To**. The outstanding
+balance falls to €40. Each person’s expenses still total €60, and the shared
+purchase still totals €120.
+
 ## Bank accounts and synchronization
 
 CoBudget does not connect to bank accounts, synchronize bank transactions or

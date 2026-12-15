@@ -7,7 +7,7 @@ Registras ingresos y gastos y, para los pagos compartidos, indicas quién pagó 
 cómo se reparte el importe. Tu vista personal incluye tu parte; el área compartida
 muestra el pago completo y cuánto se deben los miembros entre sí.
 
-La aplicación web también está adaptada a móviles y tabletas. Así puedes registrar pagos directamente cuando estás fuera de casa.
+En móviles y tabletas, usa la calculadora situada junto al campo del importe para sumar los conceptos al registrar un pago.
 
 CoBudget no se conecta a cuentas bancarias. Los informes se basan en los pagos
 que registras.
@@ -22,9 +22,9 @@ que registras.
 - **Planificación:** pagos recurrentes, objetivos de presupuesto, informes,
   comparaciones y previsiones.
   Nextcloud registra los pagos recurrentes en segundo plano. Al iniciarse cron, CoBudget vuelve a registrar las tareas que faltan.
-- **Áreas compartidas:** indica quién pagó, elige el reparto y liquida los saldos
-  pendientes. Tu vista personal contabiliza tu parte; el área compartida muestra
-  el importe total.
+- En las **áreas compartidas** puedes fijar los porcentajes con dos decimales y
+  liquidar los saldos pendientes. Elige **Pago interno** para registrar un reembolso
+  entre miembros y ajustar los saldos sin contar el gasto dos veces.
 - **Justificantes y recordatorios:** justificantes en Nextcloud Files y recordatorios
   independientes o vinculados a pagos, que puedes completar y archivar.
 - **Notificaciones:** Nextcloud, un chat privado de CoBudget en Talk y

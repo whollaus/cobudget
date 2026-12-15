@@ -1,5 +1,5 @@
 <template>
-	<div ref="panel" class="table-filters" :class="{ 'table-filters--compact': showTypeButtons }">
+	<div ref="panel" class="table-filters" :class="{ 'table-filters--compact': showTypeButtons, 'table-filters--with-transfer': showTransferFilter }">
 		<div class="filter-column">
 			<!-- 1. Suche -->
 			<div v-if="!excludedSections.includes('search')" v-show="!activeSubmenu || activeSubmenu === 'search'" class="filter-group search-group">
@@ -9,17 +9,21 @@
 
 
 			<!-- 2. Typ Dropdown -->
-			<NcRadioGroup v-if="$enableIncomes && showTypeButtons" v-show="!activeSubmenu"
+			<NcRadioGroup v-if="showTypeFilter && showTypeButtons" v-show="!activeSubmenu"
+				class="table-filters-type-group" :class="{ 'table-filters-type-group--with-transfer': showTransferFilter }"
 				:label="$texts.entry.paymentType()" hide-label :model-value="localFilters.type" @update:model-value="setSelection('type', $event)">
 				<NcRadioGroupButton value="all" :label="$texts.annual.all()" />
-				<NcRadioGroupButton value="income" :label="$texts.labels.incomePayments()">
+				<NcRadioGroupButton v-if="$enableIncomes" value="income" :label="$texts.labels.incomePayments()">
 					<template #icon><PlusIcon :size="16" /></template>
 				</NcRadioGroupButton>
 				<NcRadioGroupButton value="expense" :label="$texts.dashboard.expenses()">
 					<template #icon><MinusIcon :size="16" /></template>
 				</NcRadioGroupButton>
+				<NcRadioGroupButton v-if="showTransferFilter" value="transfer" :label="$texts.filters.internalShort()">
+					<template #icon><SwapHorizontalIcon :size="16" /></template>
+				</NcRadioGroupButton>
 			</NcRadioGroup>
-			<div class="filter-group" v-show="!activeSubmenu || activeSubmenu === 'type'" v-if="$enableIncomes && !showTypeButtons && !excludedSections.includes('type')">
+			<div class="filter-group" v-show="!activeSubmenu || activeSubmenu === 'type'" v-if="showTypeFilter && !showTypeButtons && !excludedSections.includes('type')">
 				<PaymentFilterSelect :show-back="!section" :fixed-label="groupLookupFilters" class="table-filter-select" :model-value="localFilters.type" :active="activeSections.type" :open="activeSubmenu === 'type'" @update:open="activeSubmenu = $event ? 'type' : null" :options="typeChoices"
 					:label="$texts.filters.incomeAndExpense()"
 					@update:model-value="setSelection('type', $event)" />
@@ -165,6 +169,7 @@ import CashIcon from 'vue-material-design-icons/Cash.vue'
 import CalendarClockOutlineIcon from 'vue-material-design-icons/CalendarClockOutline.vue'
 import PlusIcon from 'vue-material-design-icons/Plus.vue'
 import MinusIcon from 'vue-material-design-icons/Minus.vue'
+import SwapHorizontalIcon from 'vue-material-design-icons/SwapHorizontal.vue'
 import ChevronDownIcon from 'vue-material-design-icons/ChevronDown.vue'
 import NcFormBoxSwitch from '@nextcloud/vue/components/NcFormBoxSwitch'
 import NcInputField from '@nextcloud/vue/components/NcInputField'
@@ -199,7 +204,7 @@ export default {
 			},
 		}
 	},
-	components: { ReportPeriodPicker, PlusIcon, MinusIcon, ChevronDownIcon, NcFormBoxSwitch, NcInputField, NcCheckboxRadioSwitch, NcRadioGroup, NcRadioGroupButton, NcButton, PaymentFilterSelect },
+	components: { ReportPeriodPicker, PlusIcon, MinusIcon, SwapHorizontalIcon, ChevronDownIcon, NcFormBoxSwitch, NcInputField, NcCheckboxRadioSwitch, NcRadioGroup, NcRadioGroupButton, NcButton, PaymentFilterSelect },
 	emits: ['update:filters'],
 	props: {
 		section: { type: String, default: '' },
@@ -209,6 +214,7 @@ export default {
 		showAmount: { type: Boolean, default: false },
 		groupLookupFilters: { type: Boolean, default: false },
 		showTypeButtons: { type: Boolean, default: false },
+		showTransferType: { type: Boolean, default: false },
 		resetTimeRange: { type: String, default: null },
 		excludedSections: { type: Array, default: () => [] },
 		labelCounts: { type: Object, default: () => ({}) },
@@ -288,10 +294,15 @@ export default {
 		showAttachmentFilter() {
 			return this.filterAvailability?.hasAttachments === true || ['true', 'false'].includes(this.localFilters.hasAttachment) || this.activeSubmenu === 'hasAttachment'
 		},
+		showTransferFilter() {
+			return Boolean(this.showTransferType && (this.filterAvailability?.hasTransfers === true || this.localFilters.type === 'transfer'))
+		},
+		showTypeFilter() { return Boolean(this.$enableIncomes || this.showTransferFilter) },
 		typeChoices() { return [
 			{ value: 'all', label: this.$texts.filters.incomeAndExpense() },
-			{ value: 'income', label: this.$texts.filters.onlyIncome() },
-			{ value: 'expense', label: this.$texts.filters.onlyExpense() }
+			...(this.$enableIncomes ? [{ value: 'income', label: this.$texts.filters.onlyIncome() }] : []),
+			{ value: 'expense', label: this.$texts.filters.onlyExpense() },
+			...(this.showTransferFilter ? [{ value: 'transfer', label: this.$texts.filters.onlyInternalPayments() }] : []),
 		] },
 		timeRangeChoices() { return [
 			{ value: 'all', label: this.$texts.filters.allTime() },
@@ -596,6 +607,32 @@ export default {
 }
 
 .table-filters--compact .filter-column { gap: 4px; }
+.table-filters--with-transfer {
+	width: 368px;
+}
+.table-filters-type-group--with-transfer :deep(div:has(> div > input[type="radio"])) {
+	flex-wrap: nowrap;
+	gap: 4px;
+}
+.table-filters-type-group--with-transfer :deep(div:has(> input[type="radio"])) {
+	flex: 1 1 auto;
+	min-width: 0;
+	white-space: nowrap;
+	padding-inline: 8px;
+	gap: 4px;
+}
+.table-filters-type-group--with-transfer :deep(div:has(> input[type="radio"]):has(.material-design-icon)) {
+	padding-inline: 6px 8px;
+}
+.table-filters-type-group--with-transfer :deep(div:has(> input[type="radio"]) > div:has(> .material-design-icon)) {
+	--radio-group-button--icon-size: 16px;
+	width: 16px;
+	min-width: 16px;
+	flex: 0 0 16px;
+}
+.table-filters-type-group--with-transfer :deep(div:has(> input[type="radio"]) > div[id]) {
+	font-size: 14px;
+}
 .table-filters--compact .search-group :deep(.input-field__input) { padding-inline-start: calc(var(--default-grid-baseline, 4px) * 3 - 2px); }
 .payment-amount-trigger :deep(.button-vue__text) { display: flex; align-items: center; width: 100%; gap: 8px; }
 .payment-amount-label { flex: 1; text-align: start; }

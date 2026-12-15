@@ -8,7 +8,7 @@ fest, wer bezahlt hat und wie der Betrag aufgeteilt wird. Deine persönliche
 Übersicht berücksichtigt deinen Anteil; der gemeinsame Bereich zeigt die gesamte
 Zahlung und wer wem noch etwas schuldet.
 
-Die Web-App ist auch für Smartphones und Tablets ausgelegt. So kannst du Zahlungen direkt unterwegs erfassen.
+Auf dem Smartphone oder Tablet kannst du mit dem Rechner neben dem Betragsfeld einzelne Posten direkt bei der Eingabe zusammenzählen.
 
 CoBudget hat keine Anbindung an Bankkonten. Die Auswertungen beruhen auf den
 Zahlungen, die du erfasst.
@@ -23,9 +23,9 @@ Zahlungen, die du erfasst.
 - **Planung:** wiederkehrende Zahlungen, Budgetziele, Auswertungen, Vergleiche
   und Prognosen nutzen.
   Nextcloud bucht fällige Wiederholungen im Hintergrund. Bei einem Cronlauf trägt CoBudget fehlende Jobs wieder ein.
-- **Gemeinsame Bereiche:** festhalten, wer bezahlt hat, Anteile wählen und offene Salden
-  abrechnen. Deine persönliche Übersicht zählt deinen Anteil; der gemeinsame
-  Bereich zeigt den Gesamtbetrag.
+- In **gemeinsamen Bereichen** kannst du Prozentanteile auf zwei Nachkommastellen
+  festlegen und offene Salden abrechnen. Erfasse Rückzahlungen zwischen Mitgliedern
+  als **Interne Zahlung**. So ändern sich die Salden, ohne dass die Ausgabe doppelt zählt.
 - **Belege und Erinnerungen:** Belege in Nextcloud Files ablegen und eigene oder
   zahlungsbezogene Erinnerungen verwalten, erledigen und archivieren.
 - **Benachrichtigungen:** Nextcloud, privater CoBudget-Chat in Talk und

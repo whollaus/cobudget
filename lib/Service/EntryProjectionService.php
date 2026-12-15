@@ -66,6 +66,11 @@ final class EntryProjectionService {
 	public function syncSharedEntry(int $sourceEntryId): array {
 		$source = $this->sourceEntry($sourceEntryId);
 		$this->assertOpenSharedSource($source);
+		if ((string)($source['type'] ?? '') === 'transfer') {
+			$this->entryShareService->deleteForEntry($sourceEntryId);
+			$this->deleteOpenProjections($sourceEntryId);
+			return [];
+		}
 
 		$this->entryShareService->syncEntry($sourceEntryId);
 		$shareRows = $this->entryShareService->sharesForEntries([$sourceEntryId])[$sourceEntryId] ?? [];
@@ -95,6 +100,11 @@ final class EntryProjectionService {
 			foreach ($sourceEntryIds as $sourceEntryId) {
 				$source = $this->sourceEntry($sourceEntryId);
 				$this->assertOpenSharedSource($source);
+				if ((string)($source['type'] ?? '') === 'transfer') {
+					$this->entryShareService->deleteForEntry($sourceEntryId);
+					$this->deleteOpenProjections($sourceEntryId);
+					continue;
+				}
 
 				$this->entryShareService->syncEntry($sourceEntryId);
 				$shareRows = $this->entryShareService->sharesForEntries([$sourceEntryId])[$sourceEntryId] ?? [];
@@ -124,6 +134,11 @@ final class EntryProjectionService {
 	public function ensureOpenSharedEntry(int $sourceEntryId): array {
 		$source = $this->sourceEntry($sourceEntryId);
 		$this->assertOpenSharedSource($source);
+		if ((string)($source['type'] ?? '') === 'transfer') {
+			$this->entryShareService->deleteForEntry($sourceEntryId);
+			$this->deleteOpenProjections($sourceEntryId);
+			return [];
+		}
 
 		$shareRows = $this->entryShareService->sharesForEntries([$sourceEntryId])[$sourceEntryId] ?? [];
 		if ($shareRows === []) {

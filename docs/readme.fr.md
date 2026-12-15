@@ -8,7 +8,7 @@ qui a payé et comment répartir le montant. Votre vue personnelle tient compte 
 votre part ; l’espace partagé affiche le paiement complet et les sommes dues
 entre membres.
 
-L’application web est également adaptée aux smartphones et aux tablettes. Vous pouvez ainsi enregistrer vos paiements lors de vos déplacements.
+Sur téléphone ou tablette, utilisez la calculatrice à côté du champ du montant pour additionner les postes lors de la saisie.
 
 CoBudget ne se connecte pas aux comptes bancaires. Les rapports reposent sur les
 paiements que vous enregistrez.
@@ -23,9 +23,9 @@ paiements que vous enregistrez.
 - **Planification :** paiements récurrents, objectifs budgétaires, rapports, comparaisons
   et prévisions.
   Nextcloud enregistre les échéances en arrière-plan. Au démarrage de cron, CoBudget réinscrit les tâches manquantes.
-- **Espaces partagés :** indiquez qui a payé, choisissez la répartition et
-  soldez les comptes. Votre vue personnelle compte votre part ; l’espace partagé
-  affiche le montant total.
+- Dans les **espaces partagés**, fixez les pourcentages à deux décimales et
+  soldez les comptes. Choisissez **Paiement interne** pour enregistrer un remboursement
+  entre membres et ajuster les soldes sans compter deux fois la dépense.
 - **Justificatifs et rappels :** justificatifs dans Nextcloud Files et rappels autonomes
   ou liés à un paiement, avec suivi de leur réalisation et archivage.
 - **Notifications :** Nextcloud, conversation privée CoBudget dans Talk
