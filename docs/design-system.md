@@ -458,6 +458,12 @@ a **successful** empty active-area load, new/unassigned payments hide the field
 and use Without area automatically. A failed load must not clear a selection;
 an existing assigned payment retains its area context, including archived areas.
 
+Both payment area controls put **Without area** first, then order active areas by
+recent personal usage, breaking ties by natural name order. Keep the current
+area available when creating a payment inside it or editing or copying an
+existing payment, even if the member hid it in **Areas in new payments**.
+Keep navigation and the visibility switches in alphabetical order.
+
 `EntryLookupSelect` preserves stable IDs, two-level category and payment partner hierarchies, non-selectable
 frequent/group headings and scoped availability. Selected payment labels reorder suggestions in both lookups while preserving the current selection and search access to every available option. Frequent suggestions show each available parent once above its ranked children. The highest-ranked member determines the group’s position. The complete category and payment partner lists include frequent suggestions, with children directly below their parent. Search shows each available parent once above its matching children, including when only a child matches the query. Every child option has an indented ↳ marker. When a child appears without its parent, the option also shows the parent name. Optional numbers are
 reactive opt-in display preferences; hiding them must not erase stored values.

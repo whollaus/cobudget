@@ -2,6 +2,12 @@
 
 All notable changes to CoBudget are documented in this file.
 
+## [1.3.7] - 2026-12-16
+
+- Open **Settings → Areas and workspaces → Areas in new payments** to choose which areas appear when you start a payment from **Payments**. All active areas are visible by default. Your choices apply only to your account.
+- You can still start a payment inside a hidden area. Editing or copying a payment keeps its original area available.
+- The payment form keeps **Without area** first, then lists areas by how often they appear in your personal payments from the past six months. Ties and other area lists use alphabetical order.
+
 ## [1.3.6] - 2026-12-15
 
 - Record repayments between members as **Internal payment** in a shared area. The area shows the sender and recipient and includes the payment in balances, settlements and CSV exports. Personal income, expenses and reports stay unchanged.

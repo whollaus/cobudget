@@ -61,6 +61,8 @@ describes the automated server matrix.
 - The backend may only accept `X-Workspace-Id` values that belong to the authenticated user.
 - Categories and payment partners each support one optional parent. Payment partners must share their parent’s income/expense type. A parent belongs to the same scope or is global. Existing payments retain their partner ID when the partner is grouped.
 - Entries, projects, categories, payment partners, and templates must not accept foreign workspace IDs.
+- `cobudget_members.show_in_payment_form` controls the area choices for one member in their personal workspace. New memberships and older backups default to visible. Full backups retain each member's choice. Only the member can change it for an active area. Payment locks and settlements do not prevent this preference change because it leaves all payments, shares and permissions untouched. Publish the change only to that member and skip calendar synchronization.
+- The payment form requests `includeUsage` on the area list. Count only the caller's personal entries in the current workspace from the past six months through now. A shared payment contributes only its personal share.
 - The personal reminders organizer is another explicit user-global scope. It uses
   only the authenticated account, not `X-Workspace-Id`; linked payment visibility
   still requires personal ownership or active shared-area membership.

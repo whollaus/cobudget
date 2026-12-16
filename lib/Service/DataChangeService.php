@@ -93,7 +93,7 @@ final class DataChangeService {
 		}
 	}
 
-	public function publishForUsers(array $userIds, array $domains, ?int $projectId = null): void {
+	public function publishForUsers(array $userIds, array $domains, ?int $projectId = null, bool $syncCalendar = true): void {
 		try {
 			$userIds = $this->normalizeUserIds($userIds);
 			$domains = $this->normalizeDomains($domains);
@@ -101,7 +101,7 @@ final class DataChangeService {
 				return;
 			}
 
-			if (array_intersect($domains, ['entries', 'projects', 'settlements']) !== []) {
+			if ($syncCalendar && array_intersect($domains, ['entries', 'projects', 'settlements']) !== []) {
 				foreach ($userIds as $userId) $this->calendarReminders->syncUser($userId);
 			}
 			$revision = bin2hex(random_bytes(16));

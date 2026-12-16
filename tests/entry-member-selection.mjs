@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 
+const formatDateUrl = `data:text/javascript,${encodeURIComponent("export const getAppLanguage = () => 'de-AT'")}`
+const areaSortingSource = fs.readFileSync(new URL('../src/utils/areaSorting.js', import.meta.url), 'utf8').replace("'./formatDate'", JSON.stringify(formatDateUrl))
+const { sortAreasByName, sortAreasByUsage } = await import(`data:text/javascript,${encodeURIComponent(areaSortingSource)}`)
 const source = fs.readFileSync(new URL('../src/components/AddEntryModal.vue', import.meta.url), 'utf8')
 let script = source.split('<script>')[1].split('</script>')[0]
 const defaults = [...script.matchAll(/^import (\w+) from .+$/gm)].map(match => match[1])
 script = script.replace(/^import .*$/gm, '').replace('export default', 'return')
-const component = new Function('categoryParentId', ...defaults, script)(() => null, ...defaults.map(() => ({})))
+const component = new Function('categoryParentId', 'sortAreasByUsage', ...defaults, script)(() => null, sortAreasByUsage, ...defaults.map(() => ({})))
 const active = id => ({ id, displayName: id, isActive: true, isFormer: false })
 const former = { id: 'former:history', displayName: 'Former member', isActive: false, isFormer: true }
 const inactive = { id: 'disabled', displayName: 'Disabled user', isActive: false, isFormer: false }
@@ -101,7 +104,69 @@ areaVm.areaSelectionChoice = { key: 'area-99', id: 99 }
 assert.equal(areaVm.entry.projectId, null)
 areaVm.preferAreaDropdown = false
 assert.equal(areaVm.useDirectAreaSelection, true, 'Personal short lists retain direct area choices')
-console.log('Area selection passed: current area, alternate/personal destinations, retained draft fields and invalid/pending choice guards.')
+
+// Usage-based area sorting puts most-used active areas first while keeping personal first and fallback alphabetical.
+const rawAreas = [
+ { id: 1, name: 'Alpha', recent_usage_count: 1, is_archived: false },
+ { id: 2, name: 'Zebra', recent_usage_count: 8, is_archived: false },
+ { id: 3, name: 'Beta', recent_usage_count: 8, is_archived: false },
+ { id: 4, name: 'Archived Top', recent_usage_count: 99, is_archived: true },
+ { id: 5, name: 'Gamma', recent_usage_count: 0, is_archived: false },
+ { id: 6, name: 'Delta', is_archived: false },
+]
+const rawSnapshot = rawAreas.map(item => item.id)
+assert.deepEqual(sortAreasByUsage(rawAreas).map(item => item.id), [4, 3, 2, 1, 6, 5], 'sortAreasByUsage sorts by recent_usage_count desc then natural name order')
+assert.deepEqual(rawAreas.map(item => item.id), rawSnapshot, 'sortAreasByUsage does not mutate input array')
+assert.deepEqual(sortAreasByName(rawAreas).map(item => item.id), [1, 4, 3, 6, 5, 2], 'sortAreasByName remains purely alphabetical')
+const sortedAreaVm = {
+ $enableProjects: true,
+ preferAreaDropdown: false,
+ isAreaAssignmentLocked: false,
+ projects: rawAreas,
+ $texts: { entry: { personalAssignment: () => 'My payments' } },
+}
+Object.defineProperty(sortedAreaVm, 'activeProjects', { get: component.computed.activeProjects.bind(sortedAreaVm) })
+Object.defineProperty(sortedAreaVm, 'areaSelectionOptions', { get: component.computed.areaSelectionOptions.bind(sortedAreaVm) })
+assert.deepEqual(sortedAreaVm.activeProjects.map(item => item.id), [3, 2, 1, 6, 5], 'activeProjects excludes archived areas and sorts by usage then name')
+assert.deepEqual(sortedAreaVm.areaSelectionOptions.map(item => item.id), [null, 3, 2, 1, 6, 5], 'areaSelectionOptions keeps personal first followed by usage-sorted areas')
+
+// Areas hidden from general new payments still appear inside that area, during editing, and when duplicating.
+const visibilityAreas = [
+ { id: 1, name: 'Visible', recent_usage_count: 5, is_archived: false, show_in_payment_form: true },
+ { id: 2, name: 'Passive', recent_usage_count: 20, is_archived: false, show_in_payment_form: false },
+ { id: 3, name: 'AlsoHidden', recent_usage_count: 10, is_archived: false, show_in_payment_form: false },
+]
+const visibilityVm = {
+ $enableProjects: true,
+ preferAreaDropdown: false,
+ isAreaAssignmentLocked: false,
+ entry: { projectId: null },
+ originalProjectId: null,
+ contextProjectId: null,
+ projects: visibilityAreas,
+ $texts: { entry: { personalAssignment: () => 'My payments' } },
+}
+Object.defineProperty(visibilityVm, 'activeProjects', { get: component.computed.activeProjects.bind(visibilityVm) })
+Object.defineProperty(visibilityVm, 'areaSelectionOptions', { get: component.computed.areaSelectionOptions.bind(visibilityVm) })
+assert.deepEqual(visibilityVm.activeProjects.map(item => item.id), [1], 'General new payment excludes areas hidden from payment form')
+assert.deepEqual(visibilityVm.areaSelectionOptions.map(item => item.id), [null, 1])
+
+visibilityVm.contextProjectId = 2
+visibilityVm.entry.projectId = 2
+assert.deepEqual(visibilityVm.activeProjects.map(item => item.id), [2, 1], 'New payment inside a hidden area still offers that area while keeping other hidden areas hidden')
+visibilityVm.entry.projectId = null
+assert.deepEqual(visibilityVm.activeProjects.map(item => item.id), [2, 1], 'Temporarily switching to personal inside a hidden area keeps that area selectable')
+
+visibilityVm.contextProjectId = null
+visibilityVm.originalProjectId = 3
+visibilityVm.entry.projectId = 3
+assert.deepEqual(visibilityVm.activeProjects.map(item => item.id), [3, 1], 'Editing a payment in a hidden area retains its area')
+
+visibilityVm.originalProjectId = null
+visibilityVm.contextProjectId = 3
+visibilityVm.entry.projectId = 3
+assert.deepEqual(visibilityVm.activeProjects.map(item => item.id), [3, 1], 'Duplicating a payment from a hidden area retains its area')
+console.log('Area selection passed: current area, alternate/personal destinations, retained draft fields, usage sorting, payment-form visibility and invalid/pending choice guards.')
 
 // Planning selectors must keep the existing API's string and boolean values.
 const planning = {

@@ -2210,7 +2210,11 @@
     "Internal payments cannot change payment type.": "Bei internen Zahlungen kann der Zahlungstyp nicht geändert werden.",
     "%s recorded an internal payment of %s %s in area %s.": "%s hat eine interne Zahlung über %s %s im Bereich %s erfasst.",
     "From: %s": "Von: %s",
-    "To: %s": "An: %s"
+    "To: %s": "An: %s",
+    "Areas in new payments": "Bereiche bei neuen Zahlungen",
+    "Choose which areas appear when creating a new payment under Payments. You can still create payments directly inside each area. This setting applies only to your account.": "Wähle, welche Bereiche unter „Zahlungen“ beim Erstellen einer neuen Zahlung angezeigt werden. Direkt im jeweiligen Bereich kannst du weiterhin neue Zahlungen anlegen. Diese Einstellung gilt nur für dein Konto.",
+    "Area visibility could not be saved.": "Die Sichtbarkeit des Bereichs konnte nicht gespeichert werden.",
+    "Archived areas cannot be updated.": "Archivierte Bereiche können nicht geändert werden."
 },
 	"pluralForm": "nplurals=2; plural=(n != 1);"
 }

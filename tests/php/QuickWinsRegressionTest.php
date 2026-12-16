@@ -8,13 +8,24 @@ require_once __DIR__ . '/ApiV1Test.php';
 require_once __DIR__ . '/BackgroundJobServiceTest.php';
 require_once __DIR__ . '/BulkImportContractTest.php';
 require_once dirname(__DIR__, 2) . '/lib/Service/BackupService.php';
+require_once dirname(__DIR__, 2) . '/lib/Service/AutoImportRules.php';
+require_once dirname(__DIR__, 2) . '/lib/Controller/ProjectController.php';
 require_once dirname(__DIR__, 2) . '/lib/Controller/UserController.php';
 
 use CoBudget\Tests\Support\TestRunner;
+use OCA\CoBudget\Controller\ProjectController;
 use OCA\CoBudget\Controller\UserController;
 use OCA\CoBudget\Middleware\AppDataLockMiddleware;
+use OCA\CoBudget\Service\ApiTokenService;
 use OCA\CoBudget\Service\AppDataLock;
+use OCA\CoBudget\Service\AutoImportRules;
 use OCA\CoBudget\Service\BackupService;
+use OCA\CoBudget\Service\DataChangeService;
+use OCA\CoBudget\Service\EntryAttachmentProjectionService;
+use OCA\CoBudget\Service\EntryProjectionService;
+use OCA\CoBudget\Service\EntryShareService;
+use OCA\CoBudget\Service\HashtagService;
+use OCA\CoBudget\Service\ParticipantService;
 use OCP\AppFramework\Http;
 use OCP\IConfig;
 use OCP\Lock\ILockingProvider;
@@ -275,5 +286,184 @@ PHP;
 		$middlewareShared = new AppDataLockMiddleware(new AppDataLock($locks, $config), new ApiV1TestL10n());
 		$middlewareShared->beforeController($controller, 'resetPreview');
 		$t->assertSame([ILockingProvider::LOCK_SHARED], $acquiredModes, 'UserController::resetPreview acquires only LOCK_SHARED');
+	},
+
+	'ProjectController::index attaches recent 6-month user/workspace area usage counts only when includeUsage is true' => function (TestRunner $t): void {
+		$db = new BulkImportTestDatabase();
+		$db->pdo->exec("INSERT INTO cobudget_workspaces (id, user_id, name, is_default, is_hidden, created_at) VALUES (1, 'alice', 'Basis', 1, 0, 1000), (2, 'alice', 'Work', 0, 0, 1001), (3, 'bob', 'Basis', 1, 0, 1000)");
+		$db->pdo->exec("INSERT INTO cobudget_projects (id, name, owner_id, workspace_id, is_archived, created_at) VALUES (10, 'Alpha', 'alice', 1, 0, 1000), (11, 'Beta', 'alice', 1, 0, 1000), (12, 'Unused', 'alice', 1, 0, 1000), (13, 'OtherWorkspace', 'alice', 2, 0, 1000)");
+		$db->pdo->exec("INSERT INTO cobudget_members (project_id, user_id, share_basis_points, personal_workspace_id) VALUES (10, 'alice', 5000, 1), (10, 'bob', 5000, 3), (11, 'alice', 10000, 1), (12, 'alice', 10000, 1), (13, 'alice', 10000, 2)");
+
+		$now = time();
+		$recent1 = $now - 86400;
+		$recent2 = $now - 2 * 86400;
+		$olderThanSixMonths = (new \DateTimeImmutable())->modify('-7 months')->getTimestamp();
+		$futureDate = $now + 10 * 86400;
+		$stmt = $db->pdo->prepare('INSERT INTO cobudget_entries (user_id, created_by, project_id, entry_kind, type, amount, amount_cents, currency, date, workspace_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
+		// Two recent personal projections in area 10 (e.g. shared area projections) + 1 shared source row that must NOT double-count
+		$stmt->execute(['alice', 'alice', 10, 'personal', 'expense', '10.00', 1000, 'EUR', $recent1, 1]);
+		$stmt->execute(['alice', 'bob', 10, 'personal', 'expense', '12.00', 1200, 'EUR', $recent2, 1]);
+		$stmt->execute(['alice', 'alice', 10, 'shared', 'expense', '20.00', 2000, 'EUR', $recent1, 1]);
+		// One recent personal entry in area 11
+		$stmt->execute(['alice', 'alice', 11, 'personal', 'expense', '5.00', 500, 'EUR', $recent1, 1]);
+		// Ignored entries: other user, other workspace, older than 6 months, future date, and personal without area
+		$stmt->execute(['bob', 'bob', 10, 'personal', 'expense', '15.00', 1500, 'EUR', $recent1, 3]);
+		$stmt->execute(['alice', 'alice', 11, 'personal', 'expense', '15.00', 1500, 'EUR', $recent1, 2]);
+		$stmt->execute(['alice', 'alice', 11, 'personal', 'expense', '15.00', 1500, 'EUR', $olderThanSixMonths, 1]);
+		$stmt->execute(['alice', 'alice', 11, 'personal', 'expense', '15.00', 1500, 'EUR', $futureDate, 1]);
+		$stmt->execute(['alice', 'alice', null, 'personal', 'expense', '15.00', 1500, 'EUR', $recent1, 1]);
+
+		$config = new BulkImportTestConfig();
+		$config->userValues['alice'] = ['active_workspace_id' => '1'];
+		$userManager = new BulkImportTestUserManager();
+		$userManager->users['alice'] = new BulkImportTestUser('alice', 'Alice');
+		$userManager->users['bob'] = new BulkImportTestUser('bob', 'Bob');
+		$session = new BulkImportTestUserSession($userManager->users['alice']);
+		$hashtags = new HashtagService($db);
+		$shares = new EntryShareService($db);
+		$participants = new ParticipantService($db, $userManager);
+		$rootFolder = new BulkImportTestRootFolder();
+		$attachments = new EntryAttachmentProjectionService($db, $rootFolder, $config, $participants);
+		$projection = new EntryProjectionService($db, $shares, $hashtags, $attachments);
+		$dataChange = new DataChangeService($db, $config, new BulkImportTestLogger(), new BulkImportTestCalendarReminders());
+		$notifier = new BulkImportTestNotificationSpy();
+		$autoImportRules = new AutoImportRules($db, $rootFolder, new BulkImportTestLock());
+		$apiTokenService = (new \ReflectionClass(ApiTokenService::class))->newInstanceWithoutConstructor();
+
+		$controller = new ProjectController(
+			'cobudget',
+			new BulkImportTestRequest(),
+			$db,
+			$session,
+			$userManager,
+			$config,
+			$shares,
+			$projection,
+			$dataChange,
+			$notifier,
+			$participants,
+			new BulkImportTestL10n(),
+			$autoImportRules,
+			$apiTokenService,
+		);
+
+		$defaultResp = $controller->index();
+		$t->assertSame(Http::STATUS_OK, $defaultResp->getStatus(), 'ProjectController::index() without includeUsage succeeds');
+		$defaultById = array_column($defaultResp->getData(), null, 'id');
+		$t->assertTrue(!array_key_exists('recent_usage_count', $defaultById[10]), 'Default index omits recent_usage_count to avoid extra query load');
+
+		$withUsageResp = $controller->index(includeUsage: true);
+		$t->assertSame(Http::STATUS_OK, $withUsageResp->getStatus(), 'ProjectController::index(includeUsage: true) succeeds');
+		$usageById = array_column($withUsageResp->getData(), null, 'id');
+		$t->assertSame(2, $usageById[10]['recent_usage_count'], 'Counts only current-user, current-workspace, recent personal rows (shared source ignored)');
+		$t->assertSame(1, $usageById[11]['recent_usage_count'], 'Excludes other workspace, >6 month old, and future entries');
+		$t->assertSame(0, $usageById[12]['recent_usage_count'], 'Unused area reports 0 recent_usage_count');
+		$t->assertTrue(!isset($usageById[13]), 'Other workspace area stays excluded');
+	},
+
+	'ProjectController::updatePaymentFormVisibility toggles visibility strictly for the caller without syncing calendars' => function (TestRunner $t): void {
+		$db = new BulkImportTestDatabase();
+		$db->pdo->exec("INSERT INTO cobudget_workspaces (id, user_id, name, is_default, is_hidden, created_at) VALUES (1, 'alice', 'Basis', 1, 0, 1000), (2, 'bob', 'Basis', 1, 0, 1000), (3, 'bob', 'Other', 0, 0, 1001)");
+		$db->pdo->exec("INSERT INTO cobudget_projects (id, name, owner_id, workspace_id, is_archived, created_at) VALUES (10, 'Shared', 'alice', 1, 0, 1000), (11, 'Archived', 'alice', 1, 1, 1000), (12, 'AliceOnly', 'alice', 1, 0, 1000)");
+		$db->pdo->exec("INSERT INTO cobudget_members (project_id, user_id, share_basis_points, personal_workspace_id, show_in_payment_form) VALUES (10, 'alice', 5000, 1, 1), (10, 'bob', 5000, 2, 1), (11, 'bob', 5000, 2, 1), (12, 'alice', 10000, 1, 1)");
+		// Open shared payment in area 10 must not block personal payment-form visibility toggle.
+		$db->pdo->exec("INSERT INTO cobudget_entries (user_id, created_by, project_id, entry_kind, type, amount, amount_cents, currency, date, is_settled, workspace_id) VALUES ('alice', 'alice', 10, 'shared', 'expense', '20.00', 2000, 'EUR', 1760832000, 0, 1)");
+
+		$config = new BulkImportTestConfig();
+		$config->userValues['bob'] = ['active_workspace_id' => '2'];
+		$config->userValues['alice'] = ['active_workspace_id' => '1'];
+		$userManager = new BulkImportTestUserManager();
+		$userManager->users['alice'] = new BulkImportTestUser('alice', 'Alice');
+		$userManager->users['bob'] = new BulkImportTestUser('bob', 'Bob');
+		$hashtags = new HashtagService($db);
+		$shares = new EntryShareService($db);
+		$participants = new ParticipantService($db, $userManager);
+		$rootFolder = new BulkImportTestRootFolder();
+		$attachments = new EntryAttachmentProjectionService($db, $rootFolder, $config, $participants);
+		$projection = new EntryProjectionService($db, $shares, $hashtags, $attachments);
+		$calendarSyncCalls = [];
+		$calendarSpy = new class($calendarSyncCalls) extends \OCA\CoBudget\Service\CalendarReminderService {
+			public function __construct(private array &$calls) {}
+			public function syncUser(string $userId): void { $this->calls[] = $userId; }
+		};
+		$dataChange = new DataChangeService($db, $config, new BulkImportTestLogger(), $calendarSpy);
+		$autoImportRules = new AutoImportRules($db, $rootFolder, new BulkImportTestLock());
+		$apiTokenService = (new \ReflectionClass(ApiTokenService::class))->newInstanceWithoutConstructor();
+
+		$makeController = static function (?string $uid, array $headers = []) use ($db, $userManager, $config, $shares, $projection, $dataChange, $participants, $autoImportRules, $apiTokenService): ProjectController {
+			$session = new BulkImportTestUserSession($uid !== null ? ($userManager->users[$uid] ?? null) : null);
+			return new ProjectController(
+				'cobudget',
+				new BulkImportTestRequest($headers),
+				$db,
+				$session,
+				$userManager,
+				$config,
+				$shares,
+				$projection,
+				$dataChange,
+				new BulkImportTestNotificationSpy(),
+				$participants,
+				new BulkImportTestL10n(),
+				$autoImportRules,
+				$apiTokenService,
+			);
+		};
+
+		$t->assertSame(Http::STATUS_UNAUTHORIZED, $makeController(null)->updatePaymentFormVisibility(10, false)->getStatus(), 'Anonymous caller is rejected with 401');
+
+		$bob = $makeController('bob', ['X-Workspace-Id' => '2']);
+		$t->assertSame(Http::STATUS_BAD_REQUEST, $bob->updatePaymentFormVisibility(0, false)->getStatus(), 'Non-positive area ID returns 400');
+		$t->assertSame(Http::STATUS_FORBIDDEN, $bob->updatePaymentFormVisibility(12, false)->getStatus(), 'Non-member area returns 403');
+		$t->assertSame(Http::STATUS_CONFLICT, $bob->updatePaymentFormVisibility(11, false)->getStatus(), 'Archived area returns 409');
+
+		$bobOtherWs = $makeController('bob', ['X-Workspace-Id' => '3']);
+		$t->assertSame(Http::STATUS_FORBIDDEN, $bobOtherWs->updatePaymentFormVisibility(10, false)->getStatus(), 'Wrong personal workspace cannot toggle area visibility');
+
+		$hideResp = $bob->updatePaymentFormVisibility(10, false);
+		$t->assertSame(Http::STATUS_OK, $hideResp->getStatus(), 'Passive non-owner member can hide shared area even with open payments');
+		$t->assertSame(false, $hideResp->getData()['show_in_payment_form'], 'Response confirms hidden state');
+		$t->assertSame([], $calendarSyncCalls, 'Toggling payment-form visibility must not trigger calendar sync');
+
+		$bobProjects = array_column($bob->index()->getData(), null, 'id');
+		$t->assertSame(false, $bobProjects[10]['show_in_payment_form'], 'Bob index reflects show_in_payment_form = false');
+
+		$alice = $makeController('alice', ['X-Workspace-Id' => '1']);
+		$aliceProjects = array_column($alice->index()->getData(), null, 'id');
+		$t->assertSame(true, $aliceProjects[10]['show_in_payment_form'], 'Alice visibility stays true when Bob hides area 10');
+
+		$showResp = $bob->updatePaymentFormVisibility(10, true);
+		$t->assertSame(Http::STATUS_OK, $showResp->getStatus(), 'Member can unhide area again');
+		$t->assertSame(true, array_column($bob->index()->getData(), null, 'id')[10]['show_in_payment_form'], 'Bob index reflects restored show_in_payment_form = true');
+	},
+
+	'BackupService includes and defaults cobudget_members.show_in_payment_form cleanly' => function (TestRunner $t): void {
+		$tablesReflection = new \ReflectionClassConstant(BackupService::class, 'BACKUP_TABLE_COLUMNS');
+		$backupTables = $tablesReflection->getValue();
+		$t->assertTrue(in_array('show_in_payment_form', $backupTables['cobudget_members'] ?? [], true), 'BACKUP_TABLE_COLUMNS includes cobudget_members.show_in_payment_form');
+
+		$db = new BulkImportTestDatabase();
+		$service = (new \ReflectionClass(BackupService::class))->newInstanceWithoutConstructor();
+		$dbProp = new \ReflectionProperty(BackupService::class, 'db');
+		$dbProp->setValue($service, $db);
+		$insertRow = new \ReflectionMethod(BackupService::class, 'insertRow');
+		$insertRow->invoke($service, 'cobudget_members', [
+			'id' => 1,
+			'project_id' => 10,
+			'user_id' => 'alice',
+			'share_basis_points' => 10000,
+			'personal_workspace_id' => 1,
+		]);
+		$insertRow->invoke($service, 'cobudget_members', [
+			'id' => 2,
+			'project_id' => 11,
+			'user_id' => 'bob',
+			'share_basis_points' => 5000,
+			'personal_workspace_id' => 2,
+			'show_in_payment_form' => false,
+		]);
+		$rows = $db->pdo->query('SELECT project_id, show_in_payment_form FROM cobudget_members ORDER BY project_id ASC')->fetchAll(\PDO::FETCH_ASSOC);
+		$t->assertSame(1, (int)$rows[0]['show_in_payment_form'], 'Legacy archive rows without show_in_payment_form default to 1 (visible)');
+		$t->assertSame(0, (int)$rows[1]['show_in_payment_form'], 'Explicit show_in_payment_form = false is preserved on restore');
 	},
 ];

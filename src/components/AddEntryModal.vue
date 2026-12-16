@@ -493,7 +493,7 @@ import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import { extractError, showRequestError, showToast } from '../services/notifications'
 import { readWorkspaceId } from '../services/workspaceStorage'
 import { getAreaSelectionPalette } from '../utils/areaColor'
-import { sortAreasByName } from '../utils/areaSorting'
+import { sortAreasByUsage } from '../utils/areaSorting'
 import { categoryParentId, sortCategoriesHierarchically } from '../utils/categoryHierarchy'
 import { localDateKey, millisecondsUntilNextLocalDay, shouldRefreshDefaultEntryDate } from '../utils/entryDefaultDate'
 import { hasEntryFormChanges, snapshotEntryForm } from '../utils/entryFormState'
@@ -592,6 +592,7 @@ export default {
 			newEntryDefaultType: 'expense',
 			isInitializingEntry: false,
 			originalProjectId: null,
+			contextProjectId: null,
 			showAttachmentList: false,
 			confirmDialog: null,
 			formError: '',
@@ -876,7 +877,17 @@ export default {
 			if (!this.$enableProjects) {
 				return [];
 			}
-			return sortAreasByName(this.projects.filter(p => !p.is_archived));
+			const preservedIds = new Set(
+				[this.entry?.projectId, this.originalProjectId, this.contextProjectId]
+					.map(id => Number(id))
+					.filter(id => Number.isInteger(id) && id > 0)
+			);
+			return sortAreasByUsage(this.projects.filter(p => {
+				if (p.is_archived) return false;
+				if (preservedIds.has(Number(p.id))) return true;
+				return p.show_in_payment_form === undefined || p.show_in_payment_form === null
+					|| ![false, 0, '0', 'f', 'false'].includes(p.show_in_payment_form);
+			}));
 		},
 		useDirectAreaSelection() {
 			return !this.preferAreaDropdown && this.activeProjects.length <= 5;
@@ -2272,6 +2283,11 @@ export default {
 			this.isDuplicateMode = !!entryToDuplicate && !entryToEdit;
 			this.preferAreaDropdown = !!preferAreaDropdown;
 			this.originalProjectId = entryToEdit?.project_id || null;
+			this.contextProjectId = entryToEdit
+				? (entryToEdit.project_id || null)
+				: entryToDuplicate
+					? (entryToDuplicate.project_id || defaultProjectId || this.projectId || null)
+					: (defaultProjectId || this.projectId || null);
 			this.resetAttachments();
 			const resolvedDefaultType = defaultType === 'income' ? 'income' : (defaultType === 'transfer' ? 'transfer' : 'expense');
 			this.newEntryDefaultType = resolvedDefaultType;
@@ -2624,7 +2640,7 @@ export default {
 				return
 			}
 			try {
-				const response = await axios.get(generateUrl('/apps/cobudget/api/projects'))
+				const response = await axios.get(generateUrl('/apps/cobudget/api/projects'), { params: { includeUsage: true } })
 				this.projects = response.data || []
 			} catch (e) {
 				this.projectsError = extractError(e, this.$texts.entry.areasLoadError());

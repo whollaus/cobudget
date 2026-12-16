@@ -374,7 +374,7 @@ class ProjectController extends Controller {
 
 	#[NoAdminRequired]
 	#[UserRateLimit(limit: 60, period: 60)]
-	public function index(): DataResponse {
+	public function index(bool $includeUsage = false): DataResponse {
 		try {
 			if ($error = $this->authErrorResponse()) {
 				return $error;
@@ -386,7 +386,7 @@ class ProjectController extends Controller {
 			}
 
 			$qb = $this->db->getQueryBuilder();
-			$qb->select('p.*')
+			$qb->select('p.*', 'm.show_in_payment_form')
 				->from('cobudget_projects', 'p')
 				->innerJoin('p', 'cobudget_members', 'm',
 					$qb->expr()->eq('p.id', 'm.project_id'))
@@ -407,6 +407,14 @@ class ProjectController extends Controller {
 				$project['is_shared'] = count($members) > 1;
 				$project['my_share_basis_points'] = $shares[(string)$this->userId] ?? 10000;
 				$project['personal_balance'] = $this->calculatePersonalBalance($projectId, (int)$project['workspace_id'], (string)$this->userId, $members);
+				$project['show_in_payment_form'] = !array_key_exists('show_in_payment_form', $project)
+					|| $project['show_in_payment_form'] === null
+					|| in_array($project['show_in_payment_form'], [true, 1, '1', 't', 'true'], true);
+			}
+			unset($project);
+
+			if ($includeUsage) {
+				$projects = $this->addRecentUsageCounts($projects, 'project_id', $workspaceId);
 			}
 
 			return new DataResponse($projects);
@@ -479,6 +487,7 @@ class ProjectController extends Controller {
 							'user_id' => $qbMem->createNamedParameter($memberId),
 							'share_basis_points' => $qbMem->createNamedParameter($shares[$memberId] ?? 0, \PDO::PARAM_INT),
 							'personal_workspace_id' => $qbMem->createNamedParameter($personalWorkspaceId, \PDO::PARAM_INT),
+							'show_in_payment_form' => $qbMem->createNamedParameter(true, \PDO::PARAM_BOOL),
 						]);
 					$qbMem->executeStatement();
 				}
@@ -532,6 +541,63 @@ class ProjectController extends Controller {
 
 			return new DataResponse(['id' => $id, 'name' => $name, 'color' => $color, 'status' => 'success']);
 		} catch (\Exception $e) {
+			return $this->loggedErrorResponse($e);
+		}
+	}
+
+	#[NoAdminRequired]
+	#[UserRateLimit(limit: 60, period: 60)]
+	public function updatePaymentFormVisibility(int $id, bool $showInPaymentForm = true): DataResponse {
+		try {
+			if ($error = $this->authErrorResponse()) {
+				return $error;
+			}
+
+			if ($validationError = $this->validatePositiveId($id)) {
+				return $validationError;
+			}
+
+			$workspaceId = $this->getWorkspaceId();
+			if ($workspaceId === null) {
+				return $this->errorResponse('Workspace not found or no permission', Http::STATUS_FORBIDDEN);
+			}
+
+			$qb = $this->db->getQueryBuilder();
+			$qb->select('p.id', 'p.is_archived')
+				->from('cobudget_projects', 'p')
+				->innerJoin('p', 'cobudget_members', 'm', $qb->expr()->eq('p.id', 'm.project_id'))
+				->where($qb->expr()->eq('p.id', $qb->createNamedParameter($id, \PDO::PARAM_INT)))
+				->andWhere($qb->expr()->eq('m.user_id', $qb->createNamedParameter($this->userId)))
+				->andWhere($qb->expr()->eq('m.personal_workspace_id', $qb->createNamedParameter($workspaceId, \PDO::PARAM_INT)))
+				->setMaxResults(1);
+			$result = $qb->executeQuery();
+			$row = $result->fetch();
+			$result->closeCursor();
+
+			if (!$row) {
+				return $this->errorResponse('Forbidden', Http::STATUS_FORBIDDEN);
+			}
+
+			if (in_array($row['is_archived'] ?? false, [true, 1, '1', 't', 'true'], true)) {
+				return $this->errorResponse('Archived areas cannot be updated.', Http::STATUS_CONFLICT);
+			}
+
+			$update = $this->db->getQueryBuilder();
+			$update->update('cobudget_members')
+				->set('show_in_payment_form', $update->createNamedParameter($showInPaymentForm, \PDO::PARAM_BOOL))
+				->where($update->expr()->eq('project_id', $update->createNamedParameter($id, \PDO::PARAM_INT)))
+				->andWhere($update->expr()->eq('user_id', $update->createNamedParameter($this->userId)))
+				->andWhere($update->expr()->eq('personal_workspace_id', $update->createNamedParameter($workspaceId, \PDO::PARAM_INT)));
+			$update->executeStatement();
+
+			$this->dataChangeService->publishForUsers([(string)$this->userId], ['projects'], $id, syncCalendar: false);
+
+			return new DataResponse([
+				'status' => 'success',
+				'id' => $id,
+				'show_in_payment_form' => $showInPaymentForm,
+			]);
+		} catch (\Throwable $e) {
 			return $this->loggedErrorResponse($e);
 		}
 	}
@@ -930,6 +996,7 @@ class ProjectController extends Controller {
 						'user_id' => $qbInsert->createNamedParameter($userId),
 						'share_basis_points' => $qbInsert->createNamedParameter(0, \PDO::PARAM_INT),
 						'personal_workspace_id' => $qbInsert->createNamedParameter($personalWorkspaceId, \PDO::PARAM_INT),
+						'show_in_payment_form' => $qbInsert->createNamedParameter(true, \PDO::PARAM_BOOL),
 					]);
 				$qbInsert->executeStatement();
 

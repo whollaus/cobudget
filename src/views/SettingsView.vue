@@ -113,6 +113,25 @@
 							<NcFormBoxSwitch v-if="enableWorkspaces" v-model="showWorkspaceSwitcher" :label="$texts.settings.workspaceSwitcher()" :description="$texts.settings.workspaceSwitcherDescription()" :disabled="loading || backupSettingsSaving" @update:model-value="saveGeneralSettings()" />
 						</div>
 
+						<div v-if="enableProjects && activeProjects.length > 0" class="settings-mini-section area-payment-visibility-section">
+							<h3 class="cobudget-section-heading">{{ $texts.settings.areasInNewPayments() }}</h3>
+							<p class="setting-desc">{{ $texts.settings.areasInNewPaymentsDescription() }}</p>
+							<NcNoteCard v-if="areaVisibilityError" type="error" :text="areaVisibilityError" />
+							<div class="settings-native-options">
+								<NcFormBoxSwitch
+									v-for="project in activeProjects"
+									:key="project.id"
+									:model-value="isProjectShownInPaymentForm(project)"
+									:disabled="loading || backupSettingsSaving || isAreaVisibilitySaving(project.id)"
+									@update:model-value="updateProjectPaymentFormVisibility(project, $event)">
+									<span class="area-visibility-label">
+										<AreaIcon :size="20" :color="project.color" />
+										<span>{{ project.name }}</span>
+									</span>
+								</NcFormBoxSwitch>
+							</div>
+						</div>
+
 						<div v-if="savedGeneralSettings?.enableWorkspaces" class="settings-subsection workspaces-section">
 							<div class="workspace-section-header">
 								<h3 class="cobudget-section-heading">{{ $texts.settings.workspaces() }}</h3>
@@ -346,6 +365,7 @@ import AutomaticImportSettings from '../components/AutomaticImportSettings.vue'
 import ApiTokenSettings from '../components/ApiTokenSettings.vue'
 import MasterDataSettings from '../components/MasterDataSettings.vue'
 import WorkspaceSettings from '../components/WorkspaceSettings.vue'
+import AreaIcon from '../components/AreaIcon.vue'
 import SettingsList from '../components/SettingsList.vue'
 import AppPageHeader from '../components/AppPageHeader.vue'
 import ReportPeriodPicker from '../components/ReportPeriodPicker.vue'
@@ -396,6 +416,7 @@ export default {
 		FolderOpenOutlineIcon,
 		PlusIcon,
 		WorkspaceSettings,
+		AreaIcon,
 		SettingsList,
 		AppPageHeader,
 		ReportPeriodPicker,
@@ -483,6 +504,8 @@ export default {
 			resetPreviewLoading: false,
 			resetPreviewError: '',
 			projects: [],
+			areaVisibilityError: '',
+			areaVisibilitySavingIds: [],
 			confirmDialog: null
 		}
 	},
@@ -1373,6 +1396,38 @@ export default {
 				window.dispatchEvent(new CustomEvent('cobudget-settings-changed'));
 			}
 			return true;
+		},
+		isProjectShownInPaymentForm(project) {
+			return ![false, 0, '0', 'f', 'false'].includes(project?.show_in_payment_form);
+		},
+		isAreaVisibilitySaving(projectId) {
+			return this.areaVisibilitySavingIds.includes(Number(projectId));
+		},
+		async updateProjectPaymentFormVisibility(project, showInPaymentForm) {
+			const projectId = Number(project?.id);
+			if (!Number.isInteger(projectId) || projectId <= 0 || this.isAreaVisibilitySaving(projectId)) return;
+			const target = this.projects.find(item => Number(item.id) === projectId);
+			if (!target) return;
+			const nextValue = Boolean(showInPaymentForm);
+			const previousValue = this.isProjectShownInPaymentForm(target);
+			if (previousValue === nextValue) return;
+
+			this.areaVisibilityError = '';
+			this.areaVisibilitySavingIds = [...this.areaVisibilitySavingIds, projectId];
+			target.show_in_payment_form = nextValue;
+			try {
+				const response = await axios.put(generateUrl(`/apps/cobudget/api/projects/${projectId}/payment-form-visibility`), {
+					showInPaymentForm: nextValue,
+				});
+				target.show_in_payment_form = this.isProjectShownInPaymentForm({
+					show_in_payment_form: response.data?.show_in_payment_form ?? nextValue,
+				});
+			} catch (e) {
+				target.show_in_payment_form = previousValue;
+				this.areaVisibilityError = this.extractError(e, this.$texts.settings.areaVisibilitySaveError());
+			} finally {
+				this.areaVisibilitySavingIds = this.areaVisibilitySavingIds.filter(id => id !== projectId);
+			}
 		}
 	}
 }
@@ -1924,6 +1979,8 @@ body.theme--dark:not(.cobudget-theme-light) .settings-modal-backdrop {
 
 .settings-calendar-target { margin-block-start: var(--cobudget-section-gap); }
 .settings-calendar-target :deep(.v-select.select) { width: 100%; min-width: 0; margin: 0; }
+.area-visibility-label { display: inline-flex; align-items: center; gap: var(--cobudget-space-2, 8px); min-width: 0; }
+.area-visibility-label > span { overflow-wrap: anywhere; }
 
 @media (max-width: 480px) {
 	.settings-notification-table th.notification-channel-nextcloud,

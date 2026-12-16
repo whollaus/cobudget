@@ -1047,13 +1047,30 @@ return [
 		$t->assertContains("'is_tax_relevant'", $migration, 'Initial migration should add is_tax_relevant');
 	},
 
-	'Category and paymentPartner lookups include recent six-month usage counts for frequent suggestions' => function(TestRunner $t): void {
+	'Category, paymentPartner, and project lookups include recent six-month usage counts' => function(TestRunner $t): void {
 		$usage = $t->methodBody('lib/Controller/WorkspaceAwareTrait.php', 'addRecentUsageCounts');
 		$t->assertContains("modify('-6 months')", $usage, 'Recent usage should use a six-month window');
 		$t->assertContains("from('cobudget_entries', 'e')", $usage, 'Recent usage should count entries');
 		$t->assertContains("eq('e.user_id'", $usage, 'Recent usage should be user-specific');
 		$t->assertContains("eq('e.workspace_id'", $usage, 'Recent usage should be workspace-specific');
+		$t->assertContains("'project_id'", $usage, 'Recent usage should allow project_id');
 		$t->assertContains('recent_usage_count', $usage, 'Recent usage should expose recent_usage_count');
+
+		$projectFile = $t->read('lib/Controller/ProjectController.php');
+		$t->assertContains('public function index(bool $includeUsage = false): DataResponse', $projectFile, 'Project index should gate usage counts behind includeUsage');
+		$t->assertContains('public function updatePaymentFormVisibility(int $id, bool $showInPaymentForm = true): DataResponse', $projectFile, 'ProjectController should expose updatePaymentFormVisibility');
+		$projectIndex = $t->methodBody('lib/Controller/ProjectController.php', 'index');
+		$t->assertContains('if ($includeUsage)', $projectIndex, 'Project index should guard usage query with includeUsage');
+		$t->assertContains("addRecentUsageCounts(\$projects, 'project_id', \$workspaceId)", $projectIndex, 'Project index should include recent area usage counts when requested');
+		$t->assertContains("'m.show_in_payment_form'", $projectIndex, 'Project index should return per-member payment-form visibility');
+
+		$routes = $t->read('appinfo/routes.php');
+		$t->assertContains("'project#updatePaymentFormVisibility'", $routes, 'Routes should register payment-form visibility action');
+		$t->assertContains("'/api/projects/{id}/payment-form-visibility'", $routes, 'Routes should expose payment-form visibility endpoint');
+
+		$migration = $t->read('lib/Migration/Version000028Date20261216000000.php');
+		$t->assertContains("'cobudget_members'", $migration, 'Migration 28 should update cobudget_members');
+		$t->assertContains("'show_in_payment_form'", $migration, 'Migration 28 should add show_in_payment_form column');
 
 		$categoryIndex = $t->methodBody('lib/Controller/CategoryController.php', 'index');
 		$t->assertContains("addRecentUsageCounts(array_values(\$filtered), 'category_id', \$this->getWorkspaceId(), \$includeLabelUsage)", $categoryIndex, 'Category lookup should include recent usage counts');

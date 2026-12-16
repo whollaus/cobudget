@@ -25,7 +25,10 @@ const imports = [...script.matchAll(/^import (\w+) from .+$/gm)].map(match => ma
 script = script.replace(/^import .+$/gm, '').replace('export default', 'return')
 const requests = [], errors = [], events = [], stored = []
 let reloads = 0
-const api = { post: async (...args) => { requests.push(args); return { data: { status: 'success' } } } }
+const api = {
+	post: async (...args) => { requests.push(args); return { data: { status: 'success' } } },
+	put: async (...args) => { requests.push(args); return { data: { status: 'success', show_in_payment_form: args[1]?.showInPaymentForm } } },
+}
 const bindings = {
 	...Object.fromEntries(imports.map(name => [name, {}])),
 	axios: api, generalSettingsFields, applySavedSettings, applyThemeMode: value => value,
@@ -316,3 +319,20 @@ for (const active of [true, false]) {
 	assert.equal(vm.enableApiAccess, active, 'User enableApiAccess stays false while admin toggle is disabled')
 	assert.equal(vm.notificationRows.some(row => row.field === 'notifyAutomaticImports'), active)
 }
+
+// Per-user area visibility in new payments persists immediately and rolls back cleanly on error.
+vm.projects = [
+	{ id: 10, name: 'Passive Area', is_archived: false, show_in_payment_form: true },
+	{ id: 11, name: 'Archived Area', is_archived: true, show_in_payment_form: true },
+]
+assert.equal(vm.isProjectShownInPaymentForm(vm.projects[0]), true)
+await vm.updateProjectPaymentFormVisibility(vm.projects[0], false)
+assert.deepEqual(requests.at(-1), ['/apps/cobudget/api/projects/10/payment-form-visibility', { showInPaymentForm: false }])
+assert.equal(vm.projects[0].show_in_payment_form, false)
+assert.equal(vm.areaVisibilityError, '')
+api.put = async () => { throw new Error('Visibility save failed') }
+await vm.updateProjectPaymentFormVisibility(vm.projects[0], true)
+assert.equal(vm.projects[0].show_in_payment_form, false, 'Failed visibility save rolls back to previous state')
+assert.equal(vm.areaVisibilityError, 'Visibility save failed')
+assert.deepEqual(vm.areaVisibilitySavingIds, [], 'Saving lock clears after failure')
+console.log('Area payment-form visibility settings passed: PUT persistence, optimistic rollback and error state.')

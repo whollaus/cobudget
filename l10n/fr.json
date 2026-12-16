@@ -2233,7 +2233,11 @@
     "Internal payments cannot change payment type.": "Le type de paiement ne peut pas être modifié pour les paiements internes.",
     "%s recorded an internal payment of %s %s in area %s.": "%s a enregistré un paiement interne de %s %s dans la zone %s.",
     "From: %s": "De : %s",
-    "To: %s": "À : %s"
+    "To: %s": "À : %s",
+    "Areas in new payments": "Espaces dans les nouveaux paiements",
+    "Choose which areas appear when creating a new payment under Payments. You can still create payments directly inside each area. This setting applies only to your account.": "Choisissez les espaces affichés lors de la création d’un nouveau paiement sous « Paiements ». Vous pouvez toujours créer des paiements directement dans chaque espace. Ce paramètre ne s’applique qu’à votre compte.",
+    "Area visibility could not be saved.": "La visibilité de l’espace n’a pas pu être enregistrée.",
+    "Archived areas cannot be updated.": "Les espaces archivés ne peuvent pas être modifiés."
 },
 	"pluralForm": "nplurals=3; plural=(n == 0 || n == 1) ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 }

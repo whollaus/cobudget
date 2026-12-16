@@ -2234,7 +2234,11 @@ OC.L10N.register(
     "Internal payments cannot change payment type.": "No se puede cambiar el tipo de pago en los pagos internos.",
     "%s recorded an internal payment of %s %s in area %s.": "%s registró un pago interno de %s %s en el área %s.",
     "From: %s": "De: %s",
-    "To: %s": "A: %s"
+    "To: %s": "A: %s",
+    "Areas in new payments": "Áreas en nuevos pagos",
+    "Choose which areas appear when creating a new payment under Payments. You can still create payments directly inside each area. This setting applies only to your account.": "Elige qué áreas aparecen al crear un nuevo pago en «Pagos». Puedes seguir creando pagos directamente dentro de cada área. Este ajuste solo se aplica a tu cuenta.",
+    "Area visibility could not be saved.": "No se pudo guardar la visibilidad del área.",
+    "Archived areas cannot be updated.": "Las áreas archivadas no se pueden modificar."
 },
     "nplurals=3; plural=n == 1 ? 0 : n != 0 && n % 1000000 == 0 ? 1 : 2;"
 );

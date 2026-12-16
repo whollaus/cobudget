@@ -19,6 +19,9 @@ que registras.
 - **Pagos:** ingresos y gastos con categorías y destinatarios de pago de dos niveles,
   etiquetas y tags. Las etiquetas seleccionadas dan prioridad a las categorías y los destinatarios de pago correspondientes.
   Al buscar subcategorías o destinatarios secundarios en los filtros de pagos e informes, la entrada principal aparece justo encima de los resultados.
+- En **Configuración → Áreas y espacios de trabajo**, elige qué áreas aparecen al
+  crear un pago. Después de **Sin área**, el formulario muestra primero las
+  áreas que más has usado en los últimos seis meses.
 - **Planificación:** pagos recurrentes, objetivos de presupuesto, informes,
   comparaciones y previsiones.
   Nextcloud registra los pagos recurrentes en segundo plano. Al iniciarse cron, CoBudget vuelve a registrar las tareas que faltan.

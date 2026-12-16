@@ -199,8 +199,15 @@ See [Operating CoBudget](docs/operations.md) for cron diagnostics and Talk setup
   Add the first additional member only while there are no personal payments in
   the area, avoiding retroactive ambiguity about their allocation.
 - Create shared areas, choose members and default percentages, select the payer
-  and allocate a payment to members. Area lists use natural A–Z ordering;
-  archived areas remain separate and retain their historical data.
+  and allocate a payment to members. Archived areas retain their historical data.
+- In **Settings → Areas and workspaces → Areas in new payments**, choose which
+  active areas appear when you start a payment from **Payments**. Each member
+  has their own selection. You can still add a payment directly inside a hidden
+  area and keep the original area when editing or copying a payment.
+- The payment form lists **Without area** first. It ranks the remaining choices
+  by the number of personal payments in each area over the past six months in
+  the current workspace. Your share of a shared payment counts once. Ties and
+  other area lists use natural A–Z order.
 - Set percentages to two decimal places. For an equal three-way split, the
   extra 0.01 percentage point rotates between members. CoBudget balances
   leftover cents across payments and preserves the original allocation of

@@ -20,6 +20,9 @@ paiements que vous enregistrez.
 - **Paiements :** revenus et dépenses, catégories et partenaires de paiement sur deux niveaux,
   libellés et tags. Les libellés sélectionnés placent les catégories et partenaires de paiement correspondants en tête des suggestions.
   Dans les filtres des paiements et des rapports, une recherche affiche chaque entrée principale juste au-dessus des sous-entrées correspondantes.
+- Dans **Paramètres → Espaces partagés et espaces de travail**, choisissez les
+  espaces proposés pour les nouveaux paiements. Après **Sans espace**, le
+  formulaire affiche en premier les espaces les plus utilisés ces six derniers mois.
 - **Planification :** paiements récurrents, objectifs budgétaires, rapports, comparaisons
   et prévisions.
   Nextcloud enregistre les échéances en arrière-plan. Au démarrage de cron, CoBudget réinscrit les tâches manquantes.

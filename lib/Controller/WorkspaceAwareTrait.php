@@ -380,7 +380,7 @@ trait WorkspaceAwareTrait {
 	}
 
 	protected function addRecentUsageCounts(array $items, string $referenceColumn, int $workspaceId, bool $includeLabelUsage = false): array {
-		if ($items === [] || !in_array($referenceColumn, ['category_id', 'payment_partner_id'], true) || empty($this->userId)) {
+		if ($items === [] || !in_array($referenceColumn, ['category_id', 'payment_partner_id', 'project_id'], true) || empty($this->userId)) {
 			return array_map(static function(array $item): array {
 				$item['recent_usage_count'] = 0;
 				return $item;
@@ -466,6 +466,7 @@ trait WorkspaceAwareTrait {
 				$item['label_usage'] = $profiles[$id] ?? [];
 			}
 		}
+		unset($item);
 		return $items;
 	}
 

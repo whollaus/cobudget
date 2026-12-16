@@ -92,6 +92,16 @@ $fixture = json_decode(file_get_contents($base . '/fixture.json'), true, flags: 
 foreach (array_keys($fixture['graph']['entries']) as $index) {
 	$fixture['graph']['entries'][$index]['import_key'] = null;
 }
+// Older memberships default to visible. Use the same Boolean representation as the active fixture areas.
+$visible = match ($fixture['graph']['projects'][0]['is_archived']) {
+	false => true,
+	0 => 1,
+	'0' => '1',
+	'f' => 't',
+};
+foreach (array_keys($fixture['graph']['members']) as $index) {
+	$fixture['graph']['members'][$index]['show_in_payment_form'] = $visible;
+}
 // Settlements predating internal payments must gain two zero totals on upgrade and restore.
 foreach ($fixture['graph']['settlement_balances'] as $index => $balance) {
 	$zero = is_string($balance['balance_cents']) ? '0' : 0;

@@ -122,6 +122,9 @@ try {
 	$assertContains($project, 'cobudget_settlement_balances', 'ProjectController stores settlement balance snapshots');
 	$assertContains($project, 'cobudget_settlement_transfers', 'ProjectController stores settlement transfers');
 	$assertContains($project, "set('settlement_id'", 'ProjectController links settled entries to settlement snapshots');
+	$assertContains($project, 'updatePaymentFormVisibility', 'ProjectController exposes per-user area payment-form visibility toggle');
+	$assertContains($project, "set('show_in_payment_form'", 'ProjectController persists per-user area payment-form visibility');
+	$assertContains($project, "Archived areas cannot be updated.", 'ProjectController rejects visibility updates on archived areas');
 
 	$category = $read('lib/Controller/CategoryController.php');
 	$assertContains($category, 'editableCategoryInActiveWorkspace($id)', 'CategoryController delete guard');

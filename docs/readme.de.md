@@ -20,6 +20,9 @@ Zahlungen, die du erfasst.
 - **Zahlungen:** Einnahmen und Ausgaben mit zweistufigen Kategorien und Zahlungspartnern,
   Labels und Tags erfassen. Ausgewählte Labels zeigen passende Kategorien und Zahlungspartner zuerst.
   In Zahlungs- und Berichtsfiltern steht bei der Suche nach Untereinträgen der Haupteintrag direkt über den Treffern.
+- Unter **Einstellungen → Bereiche & Workspaces** legst du fest, welche Bereiche
+  bei neuen Zahlungen erscheinen. Nach **Ohne Bereich** folgen die Bereiche,
+  die du in den letzten sechs Monaten am häufigsten verwendet hast.
 - **Planung:** wiederkehrende Zahlungen, Budgetziele, Auswertungen, Vergleiche
   und Prognosen nutzen.
   Nextcloud bucht fällige Wiederholungen im Hintergrund. Bei einem Cronlauf trägt CoBudget fehlende Jobs wieder ein.

@@ -105,6 +105,7 @@ class BackupService {
 			'personal_workspace_id',
 			'expense_rounding_units',
 			'income_rounding_units',
+			'show_in_payment_form',
 		],
 		'cobudget_categories' => [
 			'id',
@@ -1801,6 +1802,7 @@ class BackupService {
 				'user_id' => $userId,
 				'share_basis_points' => 10000,
 				'personal_workspace_id' => $projectWorkspaceById[$projectId] ?? $primaryWorkspaceId,
+				'show_in_payment_form' => true,
 			];
 		}
 		$prepared['cobudget_members'] = $members;
@@ -2761,6 +2763,9 @@ class BackupService {
 
 	private function remapGeneratedRowReferences(string $table, array $row, array $idMaps): array {
 		$row = $this->filterBackupRowColumns($table, $row);
+		if ($table === 'cobudget_members' && !array_key_exists('show_in_payment_form', $row)) {
+			$row['show_in_payment_form'] = true;
+		}
 		if ($table === 'cobudget_reminders' && !array_key_exists('email_notified', $row)) $row['email_notified'] = (bool)($row['notified'] ?? true);
 		if ($table === 'cobudget_entries' && !array_key_exists('planned_notified', $row)) {
 			// Old archives have no delivery state: arm future originals, never past payments.
@@ -2872,6 +2877,9 @@ class BackupService {
 
 	private function insertRowGenerated(string $table, array $row): int {
 		$row = $this->filterBackupRowColumns($table, $row);
+		if ($table === 'cobudget_members' && !array_key_exists('show_in_payment_form', $row)) {
+			$row['show_in_payment_form'] = true;
+		}
 		if ($table === 'cobudget_reminders' && !array_key_exists('email_notified', $row)) $row['email_notified'] = (bool)($row['notified'] ?? true);
 		if ($table === 'cobudget_entries' && !array_key_exists('planned_notified', $row)) {
 			// Old archives have no delivery state: arm future originals, never past payments.
@@ -3413,6 +3421,9 @@ class BackupService {
 		}
 		if ($table === 'cobudget_import_files' && isset($row['wait_message'])) {
 			$row['wait_message'] = AutoImportResult::unpack($row['wait_message'])['message'];
+		}
+		if ($table === 'cobudget_members' && !array_key_exists('show_in_payment_form', $row)) {
+			$row['show_in_payment_form'] = true;
 		}
 		if ($table === 'cobudget_reminders' && !array_key_exists('email_notified', $row)) $row['email_notified'] = (bool)($row['notified'] ?? true);
 		if ($table === 'cobudget_entries' && !array_key_exists('planned_notified', $row)) {

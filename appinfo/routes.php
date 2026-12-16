@@ -103,6 +103,7 @@ return [
 		['name' => 'project#settlementEntries', 'url' => '/api/projects/{id}/settlements/{settlementId}/entries', 'verb' => 'GET'],
 		['name' => 'project#updateShares', 'url' => '/api/projects/{id}/shares', 'verb' => 'PUT'],
 		['name' => 'project#transferOwnership', 'url' => '/api/projects/{id}/owner', 'verb' => 'PUT'],
+		['name' => 'project#updatePaymentFormVisibility', 'url' => '/api/projects/{id}/payment-form-visibility', 'verb' => 'PUT'],
 
 		// API routes for Project Members
 		['name' => 'project#addMember', 'url' => '/api/projects/{id}/members', 'verb' => 'POST'],
